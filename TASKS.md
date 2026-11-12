@@ -1,0 +1,238 @@
+# Sygnetra --- Implementation Tasks
+
+Repository: https://github.com/camguise/sygnetra\
+Go module: `github.com/camguise/sygnetra`
+
+This checklist follows the implementation order agreed in `PROJECT.md`.
+Keep tasks small. Mark an item complete only after implementation and
+relevant verification.
+
+## Phase 1 --- Application foundation
+
+-   [ ] Initialise Go module as `github.com/camguise/sygnetra`.
+-   [ ] Establish a simple, idiomatic Go project structure.
+-   [ ] Add HTTP server and routing.
+-   [ ] Add Go `html/template` rendering.
+-   [ ] Add HTMX.
+-   [ ] Implement stable, directly addressable URLs for pages and
+    resource detail views.
+-   [ ] Ensure navigation updates browser URL/history and Back/Forward
+    work (normal links and/or HTMX history support).
+-   [ ] Ensure direct requests, refreshes and HTMX history-cache misses
+    render/fall back to complete pages.
+-   [ ] Add Tailwind CSS and DaisyUI build/integration.
+-   [ ] Create responsive application layout and navigation.
+-   [ ] Add Dashboard, Certificate Authorities, Certificates and
+    Administration navigation placeholders.
+-   [ ] Add environment-based configuration for listen address, port,
+    data directory and log level.
+-   [ ] Bind to `127.0.0.1` by default.
+-   [ ] Make unauthenticated operation explicitly development-only.
+-   [ ] Add structured logging.
+-   [ ] Add JSON metadata read/write primitives with safe and atomic
+    writes.
+-   [ ] Add data-directory initialisation and restrictive filesystem
+    permissions.
+-   [ ] Implement the shared 128-bit random Base64URL resource-ID
+    generator and validator using `crypto/rand` and
+    `base64.RawURLEncoding`.
+-   [ ] Apply the `ca_`, `cert_`, `tpl_` and `user_` prefixes to
+    CA, server-certificate, template and user IDs.
+-   [ ] Check identifier collisions and validate IDs before filesystem
+    path construction or resource lookup.
+-   [ ] Add health endpoint without sensitive information.
+-   [ ] Add graceful HTTP server shutdown.
+-   [ ] Add Dockerfile and basic container build.
+-   [ ] Document required persistent data mount in deployment
+    configuration when deployment files are introduced.
+-   [ ] Verify unauthenticated service is not configured for production
+    exposure.
+
+## Phase 2 --- Certificate Authority
+
+-   [ ] Define CA metadata model and storage format.
+-   [ ] Implement CA listing and detail views.
+-   [ ] Implement CA creation form and validation.
+-   [ ] Generate RSA 4096-bit root CA by default.
+-   [ ] Support ECDSA P-384 CA generation.
+-   [ ] Set CA basic constraints, path length and key usage correctly.
+-   [ ] Implement CA certificate and private-key storage.
+-   [ ] Implement CA import for PEM and DER certificates.
+-   [ ] Implement optional private-key import (PKCS#8 and traditional
+    RSA PEM as applicable).
+-   [ ] Support combined PEM CA import.
+-   [ ] Validate CA constraints, self-signature, validity and
+    key/certificate match.
+-   [ ] Support imported CA without private key.
+-   [ ] Implement friendly-name editing.
+-   [ ] Implement issuance enable/disable.
+-   [ ] Display CA status and configurable expiry status.
+-   [ ] Display certificates associated with each CA (once certificate
+    records exist).
+-   [ ] Implement CA public-certificate download.
+-   [ ] Implement CA deletion blocked when associated certificates
+    exist.
+-   [ ] Add focused CA generation/import/validation tests.
+
+## Phase 3 --- Certificate management
+
+### Templates required for issuance
+
+-   [ ] Define certificate-template JSON model.
+-   [ ] Implement create, view, edit, duplicate and delete template
+    operations.
+-   [ ] Support one default template.
+-   [ ] Add initial template/first-run setup.
+-   [ ] Support subject defaults, algorithm, key parameters and
+    validity.
+-   [ ] Keep templates independent of CAs.
+-   [ ] Ensure template changes do not modify existing certificates.
+
+### Issue certificates
+
+-   [ ] Define server-certificate metadata model.
+-   [ ] Implement certificate listing and detail views.
+-   [ ] Implement Common Name and DNS/IP SAN input.
+-   [ ] Support wildcard DNS SANs.
+-   [ ] Apply editable template defaults.
+-   [ ] Select an eligible issuing CA.
+-   [ ] Generate RSA or ECDSA server key according to selected settings.
+-   [ ] Sign server certificates with correct CA:FALSE, serverAuth and
+    Key Usage extensions.
+-   [ ] Enforce certificate validity not exceeding CA expiry.
+-   [ ] Store certificate, private key and metadata safely.
+-   [ ] Provide certificate, key and combined PEM downloads.
+
+### Import certificates
+
+-   [ ] Import PEM and DER server certificates.
+-   [ ] Import optional PEM private keys.
+-   [ ] Implement password-protected PKCS#12 import.
+-   [ ] Validate certificate/private-key match.
+-   [ ] Associate imported certificate with the correct CA.
+-   [ ] Allow CA import within the certificate-import workflow when the
+    CA is not already present.
+-   [ ] Validate issuer/signature relationship; do not silently select
+    an unrelated CA.
+-   [ ] Preserve available issuer/chain information without implementing
+    intermediate CA management.
+-   [ ] Allow expired certificates to be imported for inspection, with
+    clear status.
+
+### Reissue certificates
+
+-   [ ] Pre-populate reissue form from existing certificate.
+-   [ ] Allow SAN and subject edits.
+-   [ ] Allow a different template.
+-   [ ] Allow a different eligible issuing CA.
+-   [ ] Generate a new private key by default.
+-   [ ] Offer optional reuse of the existing private key.
+-   [ ] Fully generate and validate replacement before touching existing
+    files.
+-   [ ] Replace existing certificate/key safely and atomically where
+    practical.
+-   [ ] Update CA association and metadata.
+-   [ ] Do not retain historical versions.
+-   [ ] Test failed reissue paths to ensure existing certificate/key
+    remain consistent.
+
+### Export, delete and search
+
+-   [ ] Implement password-protected PKCS#12 export.
+-   [ ] Include appropriate issuing CA certificate in PKCS#12 export.
+-   [ ] Never log or persist PKCS#12 passwords.
+-   [ ] Add search by Common Name and SAN.
+-   [ ] Add filter by CA and certificate status.
+-   [ ] Implement certificate deletion with explicit confirmation.
+-   [ ] Delete associated private key when deleting certificate.
+-   [ ] Add focused signing, SAN, import, PKCS#12, reissue and
+    key-replacement tests.
+
+## Phase 4 --- Administration
+
+-   [ ] Implement application settings JSON model and persistence.
+-   [ ] Implement configurable certificate expiry warning threshold.
+-   [ ] Implement configurable critical expiry threshold.
+-   [ ] Validate threshold relationships and values.
+-   [ ] Implement default certificate-template setting.
+-   [ ] Add administration UI for these settings.
+-   [ ] Ensure deployment configuration remains environment-based.
+-   [ ] Do not add APP_NAME.
+-   [ ] Verify settings persist across container restarts.
+
+## Phase 5 --- Authentication
+
+-   [ ] Add OIDC configuration through environment variables only.
+-   [ ] Configure Google Workspace as initial OIDC provider.
+-   [ ] Add optional `ALLOWED_WORKSPACE_DOMAIN` restriction; skip the
+    domain check entirely when unset or empty.
+-   [ ] Implement Authorization Code Flow with PKCE.
+-   [ ] Validate state, nonce, issuer, audience, signature and token
+    times.
+-   [ ] Validate redirect URI.
+-   [ ] Require verified email for initial account binding.
+-   [ ] Implement secure session cookies and session expiry.
+-   [ ] Implement login and logout.
+-   [ ] Add CSRF protection for state-changing requests.
+-   [ ] Remove development-only unauthenticated access for production
+    mode.
+-   [ ] Ensure secrets and tokens are never logged.
+-   [ ] Add focused OIDC validation tests.
+
+## Phase 6 --- Authorisation
+
+-   [ ] Define persistent user metadata model.
+-   [ ] Implement initial administrator bootstrap from
+    `BOOTSTRAP_ADMIN_EMAIL`.
+-   [ ] Ensure bootstrap does not recreate or re-enable an established
+    administrator.
+-   [ ] Implement pre-provisioning users by Workspace email.
+-   [ ] Bind verified first-login identity using OIDC issuer and
+    subject.
+-   [ ] Use issuer plus subject for all subsequent user identification.
+-   [ ] Fail closed on duplicate email, identity-binding conflict or
+    invalid domain.
+-   [ ] Implement enable/disable user controls.
+-   [ ] Implement user deletion.
+-   [ ] Implement Administrator, Operator and Read-only roles.
+-   [ ] Enforce permissions server-side for every protected operation.
+-   [ ] Protect private-key downloads and exports by role.
+-   [ ] Prevent removal or disabling of the last enabled administrator.
+-   [ ] Add focused identity-binding and RBAC tests.
+
+## Phase 7 --- Hardening
+
+-   [ ] Review filesystem permissions and path handling.
+-   [ ] Review atomic metadata and certificate/key replacement.
+-   [ ] Review private-key and PKCS#12 password handling.
+-   [ ] Review OIDC and session security.
+-   [ ] Review CSRF and server-side permission enforcement.
+-   [ ] Review trusted proxy and forwarded-header configuration.
+-   [ ] Verify Docker networking does not expose the application port
+    directly.
+-   [ ] Verify health endpoint reveals no sensitive data.
+-   [ ] Run formatting, build, lint and relevant targeted tests.
+-   [ ] Perform manual end-to-end checks of core CA and certificate
+    workflows.
+-   [ ] Add concise deployment and operational instructions.
+-   [ ] Review deferred features to ensure none were implemented
+    accidentally.
+
+## Deferred --- do not implement in the initial release
+
+-   [ ] SSH CA management.
+-   [ ] Intermediate CA creation or management.
+-   [ ] Offline CA signing.
+-   [ ] HSM integration.
+-   [ ] External signing services.
+-   [ ] CRL generation or management.
+-   [ ] OCSP.
+-   [ ] Automated certificate renewal.
+-   [ ] Automatic deployment to servers.
+-   [ ] Email notifications.
+-   [ ] Custom RBAC roles.
+-   [ ] Multi-instance/shared-storage operation.
+-   [ ] Application-managed backups.
+-   [ ] Advanced audit logging.
+-   [ ] Client certificates.
+-   [ ] Additional OIDC providers.
