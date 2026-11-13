@@ -1,0 +1,40 @@
+{{define "layout.html"}}
+<!doctype html>
+<html lang="en" data-theme="corporate">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} · Sygnetra</title>
+  <link rel="stylesheet" href="/static/bundle.css">
+  <script defer src="/static/htmx.min.js"></script>
+</head>
+<body class="min-h-screen bg-base-200 text-base-content">
+  <div class="drawer lg:drawer-open">
+    <input id="navigation-drawer" type="checkbox" class="drawer-toggle">
+    <div class="drawer-content flex min-h-screen flex-col">
+      <header class="navbar bg-base-100 shadow-sm">
+        <div class="flex-none lg:hidden"><label for="navigation-drawer" class="btn btn-square btn-ghost" aria-label="Open navigation">☰</label></div>
+        <div class="flex-1"><span class="text-xl font-semibold">{{.Title}}</span></div>
+        <div class="badge badge-warning">Development only</div>
+      </header>
+      <main class="flex-1 p-5 sm:p-8"><div class="mx-auto w-full max-w-5xl">
+        <div class="card bg-base-100 shadow-sm"><div class="card-body"><h1 class="card-title">{{.Title}}</h1><p>{{.Content}}</p></div></div>
+      </div></main>
+      <footer class="footer footer-center p-4 text-sm text-base-content/60">Sygnetra · Local development</footer>
+    </div>
+    <div class="drawer-side z-20">
+      <label for="navigation-drawer" aria-label="Close navigation" class="drawer-overlay"></label>
+      <aside class="min-h-full w-72 bg-base-100 p-5">
+        <a href="/" class="mb-8 block px-3 text-2xl font-bold">Sygnetra</a>
+        <ul class="menu gap-1">
+          <li><a href="/" {{if eq .Active "dashboard"}}class="active"{{end}}>Dashboard</a></li>
+          <li><a href="/cas" {{if eq .Active "cas"}}class="active"{{end}}>Certificate Authorities</a></li>
+          <li><a href="/certificates" {{if eq .Active "certificates"}}class="active"{{end}}>Certificates</a></li>
+          <li><a href="/administration" {{if eq .Active "administration"}}class="active"{{end}}>Administration</a></li>
+        </ul>
+      </aside>
+    </div>
+  </div>
+</body>
+</html>
+{{end}}

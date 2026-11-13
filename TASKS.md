@@ -9,43 +9,43 @@ relevant verification.
 
 ## Phase 1 --- Application foundation
 
--   [ ] Initialise Go module as `github.com/camguise/sygnetra`.
--   [ ] Establish a simple, idiomatic Go project structure.
--   [ ] Add HTTP server and routing.
--   [ ] Add Go `html/template` rendering.
--   [ ] Add HTMX.
--   [ ] Implement stable, directly addressable URLs for pages and
+-   [x] Initialise Go module as `github.com/camguise/sygnetra`.
+-   [x] Establish a simple, idiomatic Go project structure.
+-   [x] Add HTTP server and routing.
+-   [x] Add Go `html/template` rendering.
+-   [x] Add HTMX.
+-   [x] Implement stable, directly addressable URLs for pages and
     resource detail views.
--   [ ] Ensure navigation updates browser URL/history and Back/Forward
+-   [x] Ensure navigation updates browser URL/history and Back/Forward
     work (normal links and/or HTMX history support).
--   [ ] Ensure direct requests, refreshes and HTMX history-cache misses
+-   [x] Ensure direct requests, refreshes and HTMX history-cache misses
     render/fall back to complete pages.
--   [ ] Add Tailwind CSS and DaisyUI build/integration.
--   [ ] Create responsive application layout and navigation.
--   [ ] Add Dashboard, Certificate Authorities, Certificates and
+-   [x] Add Tailwind CSS and DaisyUI build/integration.
+-   [x] Create responsive application layout and navigation.
+-   [x] Add Dashboard, Certificate Authorities, Certificates and
     Administration navigation placeholders.
--   [ ] Add environment-based configuration for listen address, port,
+-   [x] Add environment-based configuration for listen address, port,
     data directory and log level.
--   [ ] Bind to `127.0.0.1` by default.
--   [ ] Make unauthenticated operation explicitly development-only.
--   [ ] Add structured logging.
--   [ ] Add JSON metadata read/write primitives with safe and atomic
+-   [x] Bind to `127.0.0.1` by default.
+-   [x] Make unauthenticated operation explicitly development-only.
+-   [x] Add structured logging.
+-   [x] Add JSON metadata read/write primitives with safe and atomic
     writes.
--   [ ] Add data-directory initialisation and restrictive filesystem
+-   [x] Add data-directory initialisation and restrictive filesystem
     permissions.
--   [ ] Implement the shared 128-bit random Base64URL resource-ID
+-   [x] Implement the shared 128-bit random Base64URL resource-ID
     generator and validator using `crypto/rand` and
     `base64.RawURLEncoding`.
--   [ ] Apply the `ca_`, `cert_`, `tpl_` and `user_` prefixes to
+-   [x] Apply the `ca_`, `cert_`, `tpl_` and `user_` prefixes to
     CA, server-certificate, template and user IDs.
--   [ ] Check identifier collisions and validate IDs before filesystem
+-   [x] Check identifier collisions and validate IDs before filesystem
     path construction or resource lookup.
--   [ ] Add health endpoint without sensitive information.
--   [ ] Add graceful HTTP server shutdown.
--   [ ] Add Dockerfile and basic container build.
--   [ ] Document required persistent data mount in deployment
+-   [x] Add health endpoint without sensitive information.
+-   [x] Add graceful HTTP server shutdown.
+-   [x] Add Dockerfile and basic container build.
+-   [x] Document required persistent data mount in deployment
     configuration when deployment files are introduced.
--   [ ] Verify unauthenticated service is not configured for production
+-   [x] Verify unauthenticated service is not configured for production
     exposure.
 
 ## Phase 2 --- Certificate Authority
