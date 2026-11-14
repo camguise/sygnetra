@@ -92,81 +92,82 @@ relevant verification.
 
 ### Templates required for issuance
 
--   [ ] Define certificate-template JSON model.
--   [ ] Implement create, view, edit, duplicate and delete template
+-   [x] Define certificate-template JSON model.
+-   [x] Implement create, view, edit, duplicate and delete template
     operations.
--   [ ] Support one default template.
--   [ ] Add initial template/first-run setup.
--   [ ] Support subject defaults, algorithm, key parameters and
+-   [x] Support one default template.
+-   [x] Add initial template/first-run setup.
+-   [x] Support subject defaults, algorithm, key parameters and
     validity.
--   [ ] Keep templates independent of CAs.
--   [ ] Ensure template changes do not modify existing certificates.
+-   [x] Keep templates independent of CAs.
+-   [x] Ensure template changes do not modify existing certificates.
 
 ### Issue certificates
 
--   [ ] Define server-certificate metadata model.
--   [ ] Implement certificate listing and detail views.
--   [ ] Implement Common Name and DNS/IP SAN input.
--   [ ] Support wildcard DNS SANs.
--   [ ] Apply editable template defaults.
--   [ ] Select an eligible issuing CA.
--   [ ] Generate RSA or ECDSA server key according to selected settings.
--   [ ] Sign server certificates with correct CA:FALSE, serverAuth and
+-   [x] Define server-certificate metadata model.
+-   [x] Implement certificate listing and detail views.
+-   [x] Implement Common Name and DNS/IP SAN input.
+-   [x] Support wildcard DNS SANs.
+-   [x] Apply editable template defaults.
+-   [x] Select an eligible issuing CA.
+-   [x] Generate RSA or ECDSA server key according to selected settings.
+-   [x] Sign server certificates with correct CA:FALSE, serverAuth and
     Key Usage extensions.
--   [ ] Enforce certificate validity not exceeding CA expiry.
--   [ ] Store certificate, private key and metadata safely.
--   [ ] Provide certificate, key and combined PEM downloads.
+-   [x] Enforce certificate validity not exceeding CA expiry.
+-   [x] Store certificate, private key and metadata safely.
+-   [x] Provide certificate, key and combined PEM downloads.
 
 ### Import certificates
 
--   [ ] Import PEM and DER server certificates.
--   [ ] Import optional PEM private keys.
--   [ ] Implement password-protected PKCS#12 import.
--   [ ] Validate certificate/private-key match.
--   [ ] Associate imported certificate with the correct CA.
--   [ ] Allow CA import within the certificate-import workflow when the
+-   [x] Import PEM and DER server certificates.
+-   [x] Import optional PEM private keys.
+-   [x] Implement password-protected PKCS#12 import.
+-   [x] Validate certificate/private-key match.
+-   [x] Associate imported certificate with the correct CA.
+-   [x] Allow CA import within the certificate-import workflow when the
     CA is not already present.
--   [ ] Validate issuer/signature relationship; do not silently select
+-   [x] Validate issuer/signature relationship; do not silently select
     an unrelated CA.
--   [ ] Preserve available issuer/chain information without implementing
+-   [x] Preserve available issuer/chain information without implementing
     intermediate CA management.
--   [ ] Allow expired certificates to be imported for inspection, with
+-   [x] Allow expired certificates to be imported for inspection, with
     clear status.
 
 ### Reissue certificates
 
--   [ ] Pre-populate reissue form from existing certificate.
--   [ ] Allow SAN and subject edits.
--   [ ] Allow a different template.
--   [ ] Allow a different eligible issuing CA.
--   [ ] Generate a new private key by default.
--   [ ] Offer optional reuse of the existing private key.
--   [ ] Fully generate and validate replacement before touching existing
+-   [x] Pre-populate reissue form from existing certificate.
+-   [x] Allow SAN and subject edits.
+-   [x] Allow a different template.
+-   [x] Allow a different eligible issuing CA.
+-   [x] Generate a new private key by default.
+-   [x] Offer optional reuse of the existing private key.
+-   [x] Fully generate and validate replacement before touching existing
     files.
--   [ ] Replace existing certificate/key safely and atomically where
+-   [x] Replace existing certificate/key safely and atomically where
     practical.
--   [ ] Update CA association and metadata.
--   [ ] Do not retain historical versions.
--   [ ] Test failed reissue paths to ensure existing certificate/key
+-   [x] Update CA association and metadata.
+-   [x] Do not retain historical versions.
+-   [x] Test failed reissue paths to ensure existing certificate/key
     remain consistent.
 
 ### Export, delete and search
 
--   [ ] Implement password-protected PKCS#12 export.
--   [ ] Include appropriate issuing CA certificate in PKCS#12 export.
--   [ ] Never log or persist PKCS#12 passwords.
--   [ ] Add search by Common Name and SAN.
--   [ ] Add filter by CA and certificate status.
--   [ ] Implement certificate deletion with explicit confirmation.
--   [ ] Delete associated private key when deleting certificate.
--   [ ] Add focused signing, SAN, import, PKCS#12, reissue and
+-   [x] Implement password-protected PKCS#12 export.
+-   [x] Include appropriate issuing CA certificate in PKCS#12 export.
+-   [x] Never log or persist PKCS#12 passwords.
+-   [x] Add search by Common Name and SAN.
+-   [x] Add filter by CA and certificate status.
+-   [x] Implement certificate deletion with explicit confirmation.
+-   [x] Delete associated private key when deleting certificate.
+-   [x] Add focused signing, SAN, import, PKCS#12, reissue and
     key-replacement tests.
 
 ### UI/UX
--   [ ] Implement polished, consistent UI using the established
+-   [x] Implement polished, consistent UI using the established
       application design and DaisyUI components.
--   [ ] Implement appropriate loading, empty, success and error states.
--   [ ] Verify responsive layouts and primary user workflows.
+-   [x] Implement appropriate loading, empty, success and error states.
+-   [x] Verify primary workflows with focused HTTP integration tests.
+-   [ ] Visually verify responsive layouts in a browser.
 
 ## Phase 4 --- Administration
 
@@ -174,7 +175,7 @@ relevant verification.
 -   [ ] Implement configurable certificate expiry warning threshold.
 -   [ ] Implement configurable critical expiry threshold.
 -   [ ] Validate threshold relationships and values.
--   [ ] Implement default certificate-template setting.
+-   [x] Implement default certificate-template persistence (completed in Phase 3); Phase 4 still adds its administration UI.
 -   [ ] Add administration UI for these settings.
 -   [ ] Ensure deployment configuration remains environment-based.
 -   [ ] Do not add APP_NAME.

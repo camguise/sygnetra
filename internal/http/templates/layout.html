@@ -6,7 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · Sygnetra</title>
   <link rel="stylesheet" href="/static/bundle.css">
+  <link rel="stylesheet" href="/static/phase3.css">
   <script defer src="/static/htmx.min.js"></script>
+  <script defer src="/static/certificates.js"></script>
 </head>
 <body class="min-h-screen bg-base-200 text-base-content">
   <div class="drawer lg:drawer-open">
@@ -20,8 +22,12 @@
       <main class="flex-1 p-5 sm:p-8"><div class="mx-auto w-full max-w-5xl">
         {{if eq .Active "cas"}}
           {{if .CA}}{{template "ca-detail" .}}{{else if eq .Title "Add Certificate Authority"}}{{template "ca-new" .}}{{else}}{{template "ca-list" .}}{{end}}
+        {{else if eq .Active "certificates"}}
+          {{if .IsReissue}}{{template "certificate-new" .}}{{else if .Certificate}}{{template "certificate-detail" .}}{{else if or .EligibleCAs (eq .Title "Issue certificate")}}{{template "certificate-new" .}}{{else if eq .Title "Import certificate"}}{{template "certificate-import" .}}{{else}}{{template "certificate-list" .}}{{end}}
+        {{else if eq .Active "templates"}}
+          {{if eq .Title "New certificate template"}}{{template "template-form" .}}{{else if eq .Title "Edit certificate template"}}{{template "template-form" .}}{{else if .Template}}{{template "template-detail" .}}{{else}}{{template "template-list" .}}{{end}}
         {{else}}
-          <div class="card bg-base-100 shadow-sm"><div class="card-body"><h1 class="card-title">{{.Title}}</h1><p>{{.Content}}</p></div></div>
+          <div class="card bg-base-100 shadow-sm"><div class="card-body"><h1 class="card-title">{{.Title}}</h1>{{if .Error}}<div role="alert" class="alert alert-error">{{.Error}}</div>{{end}}<p>{{.Content}}</p>{{if .ActionURL}}<a class="btn btn-outline self-start" href="{{.ActionURL}}">{{.ActionLabel}}</a>{{end}}</div></div>
         {{end}}
       </div></main>
       <footer class="footer footer-center p-4 text-sm text-base-content/60">Sygnetra · Local development</footer>
@@ -34,6 +40,7 @@
           <li><a href="/" {{if eq .Active "dashboard"}}class="active"{{end}}>Dashboard</a></li>
           <li><a href="/cas" {{if eq .Active "cas"}}class="active"{{end}}>Certificate Authorities</a></li>
           <li><a href="/certificates" {{if eq .Active "certificates"}}class="active"{{end}}>Certificates</a></li>
+          <li><a href="/templates" {{if eq .Active "templates"}}class="active"{{end}}>Certificate templates</a></li>
           <li><a href="/administration" {{if eq .Active "administration"}}class="active"{{end}}>Administration</a></li>
         </ul>
       </aside>

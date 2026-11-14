@@ -43,7 +43,7 @@
         <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Expires</dt><dd class="mt-1 font-medium">{{if .CA.NotAfter.IsZero}}Unavailable{{else}}{{.CA.NotAfter.Format "2006-01-02 15:04 MST"}}{{end}}</dd></div>
         <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Public key</dt><dd class="mt-1 font-medium">{{if .CA.PublicKeyAlgorithm}}{{.CA.PublicKeyAlgorithm}}{{else}}Unavailable{{end}}</dd></div>
         <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Private key</dt><dd class="mt-1 font-medium">{{if .CA.HasPrivateKey}}Available locally{{else}}Not imported{{end}}</dd></div>
-        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Associated certificates</dt><dd class="mt-1 font-medium">None recorded</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Associated certificates</dt><dd class="mt-1 font-medium">{{len .Certificates}} recorded</dd>{{range .Certificates}}<a class="link link-hover mt-1 block text-sm" href="/certificates/{{.ID}}">{{.CommonName}}</a>{{end}}</div>
         <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Issuance setting</dt><dd class="mt-1 font-medium">{{if .CA.IssuanceEnabled}}Enabled{{else}}Disabled{{end}}</dd></div>
       </dl>
     </div>

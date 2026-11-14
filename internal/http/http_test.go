@@ -16,7 +16,147 @@ import (
 	"github.com/camguise/sygnetra/internal/ca"
 	"github.com/camguise/sygnetra/internal/config"
 	"github.com/camguise/sygnetra/internal/storage"
+	tpl "github.com/camguise/sygnetra/internal/template"
 )
+
+func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
+	root := t.TempDir()
+	if err := storage.Initialize(root); err != nil {
+		t.Fatal(err)
+	}
+	mat, err := ca.Generate(ca.CreateInput{Name: "Test root", CommonName: "root.test", Algorithm: "ecdsa", ValidityDays: 365}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer, err := ca.NewStore(root).Create("Test root", mat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), root, config.DefaultSettings())
+	get := httptest.NewRecorder()
+	h.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/certificates/new", nil))
+	csrf := ""
+	for _, c := range get.Result().Cookies() {
+		if c.Name == "sygnetra_csrf" {
+			csrf = c.Value
+		}
+	}
+	if get.Code != 200 || csrf == "" {
+		t.Fatalf("issue form status=%d", get.Code)
+	}
+	templates, err := tpl.NewStore(root).List()
+	if err != nil || len(templates) == 0 {
+		t.Fatalf("default template missing: %v", err)
+	}
+	values := url.Values{"csrf_token": {csrf}, "template_id": {templates[0].ID}, "ca_id": {issuer.ID}, "common_name": {"app.test"}, "organization": {"Example"}, "algorithm": {"ecdsa"}, "curve": {"P-384"}, "validity_days": {"30"}, "dns_name": {"app.test\n*.example.test"}, "ip_address": {"192.0.2.2"}}
+	post := func(path string, v url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "http://"+req.Host)
+		req.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	created := post("/certificates/create", values)
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("issue status=%d body=%s", created.Code, created.Body.String())
+	}
+	id := strings.TrimPrefix(created.Header().Get("Location"), "/certificates/")
+	detail := httptest.NewRecorder()
+	h.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/certificates/"+id, nil))
+	if detail.Code != 200 || !strings.Contains(detail.Body.String(), "*.example.test") {
+		t.Fatalf("detail status=%d body=%s", detail.Code, detail.Body.String())
+	}
+	reissueGet := httptest.NewRecorder()
+	h.ServeHTTP(reissueGet, httptest.NewRequest(http.MethodGet, "/certificates/"+id+"/reissue", nil))
+	if reissueGet.Code != 200 || !strings.Contains(reissueGet.Body.String(), "Reuse existing private key") {
+		t.Fatalf("reissue form status=%d body=%s", reissueGet.Code, reissueGet.Body.String())
+	}
+	values.Set("reuse_key", "true")
+	reissued := post("/certificates/"+id+"/reissue", values)
+	if reissued.Code != http.StatusSeeOther {
+		t.Fatalf("reissue status=%d body=%s", reissued.Code, reissued.Body.String())
+	}
+	if reissued.Header().Get("Location") != "/certificates/"+id {
+		t.Fatalf("reissue changed resource URL: %s", reissued.Header().Get("Location"))
+	}
+	exportForm := url.Values{"csrf_token": {csrf}, "password": {"strong-test-password"}}
+	bundle := post("/certificates/"+id+"/download/p12", exportForm)
+	if bundle.Code != 200 || len(bundle.Body.Bytes()) == 0 {
+		t.Fatalf("PKCS#12 export status=%d body=%s", bundle.Code, bundle.Body.String())
+	}
+	body := &bytes.Buffer{}
+	mw := multipart.NewWriter(body)
+	_ = mw.WriteField("csrf_token", csrf)
+	_ = mw.WriteField("password", "strong-test-password")
+	_ = mw.WriteField("ca_id", issuer.ID)
+	file, _ := mw.CreateFormFile("certificate", "bundle.p12")
+	_, _ = file.Write(bundle.Body.Bytes())
+	_ = mw.Close()
+	req := httptest.NewRequest(http.MethodPost, "/certificates/import", body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", "http://"+req.Host)
+	req.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
+	imported := httptest.NewRecorder()
+	h.ServeHTTP(imported, req)
+	if imported.Code != http.StatusSeeOther {
+		t.Fatalf("PKCS#12 import status=%d body=%s", imported.Code, imported.Body.String())
+	}
+}
+
+func TestTemplateDefaultCreateChangeAndDelete(t *testing.T) {
+	root := t.TempDir()
+	if err := storage.Initialize(root); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), root, config.DefaultSettings())
+	first, err := tpl.NewStore(root).List()
+	if err != nil || len(first) != 1 {
+		t.Fatalf("first-run template setup: %d %v", len(first), err)
+	}
+	settings, err := config.LoadSettings(root)
+	if err != nil || settings.DefaultTemplateID != first[0].ID {
+		t.Fatalf("default template setting: %+v %v", settings, err)
+	}
+	get := httptest.NewRecorder()
+	h.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/templates/new", nil))
+	csrf := ""
+	for _, c := range get.Result().Cookies() {
+		if c.Name == "sygnetra_csrf" {
+			csrf = c.Value
+		}
+	}
+	values := url.Values{"csrf_token": {csrf}, "name": {"ECDSA"}, "algorithm": {"ecdsa"}, "curve": {"P-384"}, "validity_days": {"180"}}
+	post := func(path string, v url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "http://"+req.Host)
+		req.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	created := post("/templates/save", values)
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("template create status=%d body=%s", created.Code, created.Body.String())
+	}
+	id := strings.TrimPrefix(created.Header().Get("Location"), "/templates/")
+	if changed := post("/templates/"+id+"/default", url.Values{"csrf_token": {csrf}}); changed.Code != http.StatusSeeOther {
+		t.Fatalf("set default status=%d", changed.Code)
+	}
+	settings, err = config.LoadSettings(root)
+	if err != nil || settings.DefaultTemplateID != id {
+		t.Fatalf("default change: %+v %v", settings, err)
+	}
+	if deleted := post("/templates/"+id+"/delete", url.Values{"csrf_token": {csrf}}); deleted.Code != http.StatusSeeOther {
+		t.Fatalf("template delete status=%d body=%s", deleted.Code, deleted.Body.String())
+	}
+	settings, err = config.LoadSettings(root)
+	if err != nil || settings.DefaultTemplateID != first[0].ID {
+		t.Fatalf("default recovery after delete: %+v %v", settings, err)
+	}
+}
 
 func TestCAManagementPagesAndActions(t *testing.T) {
 	root := t.TempDir()

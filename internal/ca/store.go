@@ -179,6 +179,26 @@ func (s *Store) Get(id string) (Record, error) {
 	return r, nil
 }
 
+// SigningKey returns the validated private key for an eligible issuing CA.
+func (s *Store) SigningKey(id string) (any, error) {
+	r, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if r.Certificate == nil || r.Invalid || !r.IssuanceEnabled || !r.HasPrivateKey || !r.keyUsable {
+		return nil, errors.New("CA is not eligible to issue")
+	}
+	p, err := storage.ResourcePath(s.root, "cas", id, func(v string) bool { return identity.Validate(v, identity.CA) })
+	if err != nil {
+		return nil, err
+	}
+	b, err := safeRead(filepath.Join(p, "ca.key"))
+	if err != nil {
+		return nil, err
+	}
+	return ParsePrivateKey(b)
+}
+
 func (s *Store) List() ([]Record, error) {
 	entries, err := os.ReadDir(filepath.Join(s.root, "cas"))
 	if err != nil {

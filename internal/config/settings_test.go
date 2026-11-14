@@ -3,10 +3,32 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/camguise/sygnetra/internal/storage"
 )
+
+func TestSaveSettingsPreservesUnknownAndDefaultTemplate(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "config"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "config", "settings.json"), []byte(`{"ca_expiry_warning_days":90,"ca_expiry_critical_days":30,"future_setting":"keep"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := Settings{CAExpiryWarningDays: 90, CAExpiryCriticalDays: 30, DefaultTemplateID: "tpl_aaaaaaaaaaaaaaaaaaaaaa"}
+	if err := SaveSettings(root, s); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "config", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"future_setting": "keep"`) || !strings.Contains(string(b), s.DefaultTemplateID) {
+		t.Fatalf("settings not preserved: %s", b)
+	}
+}
 
 func TestLoadSettingsDefaultsAndPersists(t *testing.T) {
 	root := t.TempDir()

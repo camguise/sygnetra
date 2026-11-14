@@ -3,14 +3,17 @@ package httpapp
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/x509"
 	"embed"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,9 +21,12 @@ import (
 	"time"
 
 	"github.com/camguise/sygnetra/internal/ca"
+	"github.com/camguise/sygnetra/internal/certificate"
 	"github.com/camguise/sygnetra/internal/config"
 	"github.com/camguise/sygnetra/internal/identity"
+	tpl "github.com/camguise/sygnetra/internal/template"
 	"github.com/camguise/sygnetra/web"
+	"software.sslmate.com/src/go-pkcs12"
 )
 
 //go:embed templates/*
@@ -30,13 +36,26 @@ type page struct {
 	Title, Active, Content, CSRF, Error, Notice string
 	CAs                                         []ca.Record
 	CA                                          *ca.Record
+	Certificates                                []certificate.Record
+	Certificate                                 *certificate.Record
+	Templates                                   []tpl.Metadata
+	Template                                    *tpl.Metadata
+	TemplateID                                  string
+	EligibleCAs                                 []ca.Record
+	Settings                                    config.Settings
+	Query, CAFilter, StatusFilter               string
+	IsReissue                                   bool
+	ActionURL, ActionLabel                      string
 }
 
 type application struct {
 	logger    *slog.Logger
 	templates *template.Template
 	cas       *ca.Store
+	certs     *certificate.Store
+	tpls      *tpl.Store
 	settings  config.Settings
+	root      string
 }
 
 func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) http.Handler {
@@ -44,7 +63,13 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	if err != nil {
 		panic(err)
 	}
-	a := &application{logger: logger, templates: t, cas: ca.NewStore(dataDir), settings: settings}
+	a := &application{logger: logger, templates: t, cas: ca.NewStore(dataDir), certs: certificate.NewStore(dataDir), tpls: tpl.NewStore(dataDir), settings: settings, root: dataDir}
+	if err := a.certs.Recover(); err != nil {
+		panic(err)
+	}
+	if err := a.ensureDefaultTemplate(); err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -63,10 +88,622 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	mux.HandleFunc("POST /cas/{id}/issuance", a.caIssuance)
 	mux.HandleFunc("POST /cas/{id}/delete", a.caDelete)
 	mux.HandleFunc("GET /cas/{id}", a.caDetail)
-	mux.HandleFunc("GET /certificates", a.page("Certificates", "certificates", "Certificate management will be available in a later phase."))
+	mux.HandleFunc("GET /certificates", a.certificateList)
+	mux.HandleFunc("GET /certificates/new", a.certificateNew)
+	mux.HandleFunc("GET /certificates/validity", a.certificateValidity)
+	mux.HandleFunc("POST /certificates/create", a.certificateCreate)
+	mux.HandleFunc("GET /certificates/import", a.certificateImportPage)
+	mux.HandleFunc("POST /certificates/import", a.certificateImport)
+	mux.HandleFunc("GET /certificates/{id}/reissue", a.certificateReissuePage)
+	mux.HandleFunc("POST /certificates/{id}/reissue", a.certificateReissue)
+	mux.HandleFunc("POST /certificates/{id}/delete", a.certificateDelete)
+	mux.HandleFunc("GET /certificates/{id}/download/{kind}", a.certificateDownload)
+	mux.HandleFunc("POST /certificates/{id}/download/p12", a.certificatePKCS12)
+	mux.HandleFunc("GET /templates", a.templateList)
+	mux.HandleFunc("GET /templates/new", a.templateNew)
+	mux.HandleFunc("GET /templates/{id}/edit", a.templateEdit)
+	mux.HandleFunc("POST /templates/save", a.templateSave)
+	mux.HandleFunc("POST /templates/{id}/default", a.templateDefault)
+	mux.HandleFunc("GET /templates/{id}", a.templateDetail)
+	mux.HandleFunc("POST /templates/{id}/duplicate", a.templateDuplicate)
+	mux.HandleFunc("POST /templates/{id}/delete", a.templateDelete)
 	mux.HandleFunc("GET /administration", a.page("Administration", "administration", "Administration settings will be managed here in a later phase."))
-	mux.HandleFunc("GET /certificates/{id}", a.detail("Certificate", "cert_"))
+	mux.HandleFunc("GET /certificates/{id}", a.certificateDetail)
 	return loggingMiddleware(logger, csrfMiddleware(logger, mux))
+}
+
+func (a *application) persistSettings() error { return config.SaveSettings(a.root, a.settings) }
+
+func (a *application) ensureDefaultTemplate() error {
+	items, err := a.tpls.List()
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		m, err := a.tpls.Save(tpl.Metadata{Name: "Default server certificate", Description: "General purpose TLS server certificate defaults.", Algorithm: "rsa", KeyBits: 2048, ValidityDays: 365})
+		if err != nil {
+			return err
+		}
+		a.settings.DefaultTemplateID = m.ID
+		return a.persistSettings()
+	}
+	if a.settings.DefaultTemplateID != "" {
+		if _, err = a.tpls.Get(a.settings.DefaultTemplateID); err == nil {
+			return nil
+		}
+	}
+	a.settings.DefaultTemplateID = items[0].ID
+	return a.persistSettings()
+}
+
+func (a *application) templateList(w http.ResponseWriter, r *http.Request) {
+	items, err := a.tpls.List()
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.render(w, page{Title: "Certificate templates", Active: "templates", Templates: items, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)})
+}
+func (a *application) templateNew(w http.ResponseWriter, r *http.Request) {
+	items, _ := a.tpls.List()
+	a.render(w, page{Title: "New certificate template", Active: "templates", Templates: items, CSRF: csrfToken(w, r)})
+}
+func (a *application) templateEdit(w http.ResponseWriter, r *http.Request) {
+	m, err := a.tpls.Get(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.render(w, page{Title: "Edit certificate template", Active: "templates", Template: &m, CSRF: csrfToken(w, r)})
+}
+func (a *application) templateDefault(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := a.tpls.Get(id); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.settings.DefaultTemplateID = id
+	if err := a.persistSettings(); err != nil {
+		a.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/templates/"+id, http.StatusSeeOther)
+}
+func (a *application) templateDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !identity.Validate(id, identity.Template) {
+		http.NotFound(w, r)
+		return
+	}
+	m, err := a.tpls.Get(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.render(w, page{Title: m.Name, Active: "templates", Template: &m, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)})
+}
+func (a *application) templateSave(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	m := tpl.Metadata{ID: r.FormValue("id"), Name: r.FormValue("name"), Description: r.FormValue("description"), Organization: r.FormValue("organization"), OrganizationalUnit: r.FormValue("organizational_unit"), Country: r.FormValue("country"), Province: r.FormValue("province"), Locality: r.FormValue("locality"), Algorithm: r.FormValue("algorithm"), Curve: r.FormValue("curve")}
+	m.KeyBits, _ = strconv.Atoi(r.FormValue("key_bits"))
+	m.ValidityDays, _ = strconv.Atoi(r.FormValue("validity_days"))
+	m, err := a.tpls.Save(m)
+	if err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	if r.FormValue("make_default") == "true" || a.settings.DefaultTemplateID == "" {
+		a.settings.DefaultTemplateID = m.ID
+		if err = a.persistSettings(); err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
+	http.Redirect(w, r, "/templates/"+m.ID, http.StatusSeeOther)
+}
+func (a *application) templateDuplicate(w http.ResponseWriter, r *http.Request) {
+	m, err := a.tpls.Duplicate(r.PathValue("id"))
+	if err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/templates/"+m.ID, http.StatusSeeOther)
+}
+func (a *application) templateDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	items, _ := a.tpls.List()
+	if len(items) <= 1 {
+		a.badForm(w, r, errors.New("the last certificate template cannot be deleted"))
+		return
+	}
+	if err := a.tpls.Delete(id); err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	if a.settings.DefaultTemplateID == id {
+		items, _ := a.tpls.List()
+		a.settings.DefaultTemplateID = ""
+		if len(items) > 0 {
+			a.settings.DefaultTemplateID = items[0].ID
+		}
+		if err := a.persistSettings(); err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
+	http.Redirect(w, r, "/templates", http.StatusSeeOther)
+}
+
+func (a *application) certificateList(w http.ResponseWriter, r *http.Request) {
+	items, err := a.certs.List()
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	caID := r.URL.Query().Get("ca")
+	status := r.URL.Query().Get("status")
+	filtered := items[:0]
+	for _, x := range items {
+		if q != "" && !strings.Contains(strings.ToLower(x.CommonName+" "+strings.Join(x.DNSNames, " ")+" "+strings.Join(x.IPAddresses, " ")), q) {
+			continue
+		}
+		if caID != "" && x.CAID != caID {
+			continue
+		}
+		if status != "" && x.Status != status {
+			continue
+		}
+		filtered = append(filtered, x)
+	}
+	cas, _ := a.caListRecords()
+	a.render(w, page{Title: "Certificates", Active: "certificates", Certificates: filtered, CAs: cas, Query: q, CAFilter: caID, StatusFilter: status, CSRF: csrfToken(w, r)})
+}
+func (a *application) certificateNew(w http.ResponseWriter, r *http.Request) {
+	a.renderIssueForm(w, r, nil)
+}
+func (a *application) renderIssueForm(w http.ResponseWriter, r *http.Request, old *certificate.Record) {
+	templates, _ := a.tpls.List()
+	templateID := a.settings.DefaultTemplateID
+	if old != nil && old.TemplateID != "" {
+		templateID = old.TemplateID
+	}
+	defaultTemplate, _ := a.tpls.Get(templateID)
+	if old != nil {
+		defaultTemplate.Organization = old.Organization
+		defaultTemplate.OrganizationalUnit = old.OrganizationalUnit
+		defaultTemplate.Country = old.Country
+		defaultTemplate.Province = old.Province
+		defaultTemplate.Locality = old.Locality
+		defaultTemplate.Algorithm = strings.ToLower(old.KeyAlgorithm)
+		if old.KeyAlgorithm == "RSA" {
+			fmt.Sscanf(old.KeyParameters, "%d-bit", &defaultTemplate.KeyBits)
+		} else {
+			defaultTemplate.Curve = old.KeyParameters
+		}
+		defaultTemplate.ValidityDays = int(old.Certificate.NotAfter.Sub(old.Certificate.NotBefore).Hours() / 24)
+	}
+	cas, _ := a.caListRecords()
+	eligible := cas[:0]
+	for _, x := range cas {
+		if x.Eligible {
+			eligible = append(eligible, x)
+		}
+	}
+	title := "Issue certificate"
+	if old != nil {
+		title = "Reissue certificate"
+	}
+	a.render(w, page{Title: title, Active: "certificates", Templates: templates, TemplateID: templateID, Template: &defaultTemplate, EligibleCAs: eligible, Certificate: old, IsReissue: old != nil, CSRF: csrfToken(w, r)})
+}
+
+func (a *application) certificateValidity(w http.ResponseWriter, r *http.Request) {
+	days, err := strconv.Atoi(r.URL.Query().Get("validity_days"))
+	if err != nil || days < 1 || days > 3650 {
+		http.Error(w, "Enter a validity period from 1 to 3650 days.", http.StatusBadRequest)
+		return
+	}
+	issuer, err := a.cas.Get(r.URL.Query().Get("ca_id"))
+	if err != nil || issuer.Certificate == nil {
+		http.Error(w, "Select an eligible issuing CA to preview expiry.", http.StatusBadRequest)
+		return
+	}
+	requested := time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour)
+	effective := requested
+	if issuer.Certificate.NotAfter.Before(effective) {
+		effective = issuer.Certificate.NotAfter
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if effective.Before(requested) {
+		_, _ = fmt.Fprintf(w, "<span class=\"text-warning\">Effective expiry is capped by the selected CA: %s</span>", template.HTMLEscapeString(effective.Format("2006-01-02 15:04 MST")))
+	} else {
+		_, _ = fmt.Fprintf(w, "<span>Effective expiry: %s</span>", template.HTMLEscapeString(effective.Format("2006-01-02 15:04 MST")))
+	}
+}
+func (a *application) issueInput(r *http.Request) certificate.Input {
+	v := func(k string) string { return r.FormValue(k) }
+	n, _ := strconv.Atoi(v("validity_days"))
+	bits, _ := strconv.Atoi(v("key_bits"))
+	return certificate.Input{TemplateID: v("template_id"), CAID: v("ca_id"), CommonName: v("common_name"), Organization: v("organization"), OrganizationalUnit: v("organizational_unit"), Country: v("country"), Province: v("province"), Locality: v("locality"), Algorithm: v("algorithm"), KeyBits: bits, Curve: v("curve"), ValidityDays: n, DNSNames: splitLines(r.Form["dns_name"]), IPAddresses: splitLines(r.Form["ip_address"])}
+}
+
+func splitLines(values []string) []string {
+	var out []string
+	for _, v := range values {
+		for _, line := range strings.Split(v, "\n") {
+			if line = strings.TrimSpace(line); line != "" {
+				out = append(out, line)
+			}
+		}
+	}
+	return out
+}
+
+func (a *application) applyTemplate(in certificate.Input) certificate.Input {
+	if in.TemplateID == "" {
+		in.TemplateID = a.settings.DefaultTemplateID
+	}
+	m, err := a.tpls.Get(in.TemplateID)
+	if err != nil {
+		return in
+	}
+	if in.Organization == "" {
+		in.Organization = m.Organization
+	}
+	if in.OrganizationalUnit == "" {
+		in.OrganizationalUnit = m.OrganizationalUnit
+	}
+	if in.Country == "" {
+		in.Country = m.Country
+	}
+	if in.Province == "" {
+		in.Province = m.Province
+	}
+	if in.Locality == "" {
+		in.Locality = m.Locality
+	}
+	if in.Algorithm == "" {
+		in.Algorithm = m.Algorithm
+	}
+	if in.KeyBits == 0 {
+		in.KeyBits = m.KeyBits
+	}
+	if in.Curve == "" {
+		in.Curve = m.Curve
+	}
+	if in.ValidityDays == 0 {
+		in.ValidityDays = m.ValidityDays
+	}
+	return in
+}
+func (a *application) certificateCreate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	in := a.issueInput(r)
+	in = a.applyTemplate(in)
+	issuer, err := a.cas.Get(in.CAID)
+	if err != nil {
+		a.badForm(w, r, errors.New("select a valid issuing CA"))
+		return
+	}
+	issuer = ca.ApplyStatus(issuer, a.settings.CAExpiryWarningDays, a.settings.CAExpiryCriticalDays, time.Now())
+	if !issuer.Eligible {
+		a.badForm(w, r, errors.New("selected CA is not eligible to issue"))
+		return
+	}
+	key, err := a.cas.SigningKey(in.CAID)
+	if err != nil {
+		a.badForm(w, r, errors.New("selected CA cannot sign certificates"))
+		return
+	}
+	mat, _, err := certificate.Issue(in, issuer.Certificate, key, time.Now())
+	if err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	meta := metadataFromInput(in, issuer.Certificate)
+	rec, err := a.certs.Create(meta, mat)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.logger.Info("certificate issued", "certificate_id", rec.ID, "ca_id", rec.CAID)
+	http.Redirect(w, r, "/certificates/"+rec.ID, http.StatusSeeOther)
+}
+
+func (a *application) certificateImportPage(w http.ResponseWriter, r *http.Request) {
+	cas, _ := a.caListRecords()
+	a.render(w, page{Title: "Import certificate", Active: "certificates", CAs: cas, CSRF: csrfToken(w, r)})
+}
+func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
+	if err := r.ParseMultipartForm(12 << 20); err != nil {
+		a.badForm(w, r, errors.New("upload is too large or invalid"))
+		return
+	}
+	f, _, err := r.FormFile("certificate")
+	if err != nil {
+		a.badForm(w, r, errors.New("certificate or PKCS#12 file is required"))
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	var key []byte
+	if k, _, e := r.FormFile("private_key"); e == nil {
+		defer k.Close()
+		key, err = io.ReadAll(k)
+		if err != nil {
+			a.badForm(w, r, err)
+			return
+		}
+	}
+	password := r.FormValue("password")
+	mat, cert, chain, err := certificate.ParseImport(data, key, password)
+	password = ""
+	if err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	caID := r.FormValue("ca_id")
+	if caID == "" {
+		caFile, _, e := r.FormFile("issuing_ca")
+		if e != nil {
+			a.badForm(w, r, errors.New("select an existing CA or provide its certificate"))
+			return
+		}
+		defer caFile.Close()
+		caData, e := io.ReadAll(caFile)
+		if e != nil {
+			a.badForm(w, r, e)
+			return
+		}
+		var caKey []byte
+		if keyFile, _, e := r.FormFile("issuing_ca_key"); e == nil {
+			defer keyFile.Close()
+			caKey, e = io.ReadAll(keyFile)
+			if e != nil {
+				a.badForm(w, r, e)
+				return
+			}
+		}
+		caMaterial, e := ca.ParseImport(caData, caKey)
+		if e != nil {
+			a.badForm(w, r, e)
+			return
+		}
+		candidateIssuer, e := ca.ParseCertificate(caMaterial.CertificateDER)
+		if e != nil || certificate.VerifyIssuer(cert, candidateIssuer) != nil {
+			a.badForm(w, r, errors.New("imported CA does not issue this server certificate"))
+			return
+		}
+		name := strings.TrimSpace(r.FormValue("issuing_ca_name"))
+		if name == "" {
+			name = cert.Issuer.CommonName
+		}
+		caRecord, e := a.cas.Create(name, caMaterial)
+		if e != nil {
+			a.badForm(w, r, e)
+			return
+		}
+		caID = caRecord.ID
+	}
+	issuer, err := a.cas.Get(caID)
+	if err != nil || issuer.Certificate == nil {
+		a.badForm(w, r, errors.New("select the certificate's issuing CA"))
+		return
+	}
+	if err = certificate.VerifyIssuer(cert, issuer.Certificate); err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	meta := metadataFromCert(cert, caID, chain)
+	rec, err := a.certs.Create(meta, mat)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.logger.Info("certificate imported", "certificate_id", rec.ID, "ca_id", caID)
+	http.Redirect(w, r, "/certificates/"+rec.ID, http.StatusSeeOther)
+}
+func (a *application) certificateDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !identity.Validate(id, identity.Certificate) {
+		http.NotFound(w, r)
+		return
+	}
+	item, err := a.certs.Get(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	issuer, _ := a.cas.Get(item.CAID)
+	title := item.CommonName
+	if title == "" {
+		title = "Unnamed certificate"
+	}
+	a.render(w, page{Title: title, Active: "certificates", Certificate: &item, CAs: []ca.Record{issuer}, CSRF: csrfToken(w, r)})
+}
+func (a *application) certificateReissuePage(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	item, err := a.certs.Get(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.renderIssueForm(w, r, &item)
+}
+func (a *application) certificateReissue(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	id := r.PathValue("id")
+	old, err := a.certs.Get(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	in := a.issueInput(r)
+	in = a.applyTemplate(in)
+	issuer, err := a.cas.Get(in.CAID)
+	if err != nil {
+		a.badForm(w, r, errors.New("select a valid issuing CA"))
+		return
+	}
+	issuer = ca.ApplyStatus(issuer, a.settings.CAExpiryWarningDays, a.settings.CAExpiryCriticalDays, time.Now())
+	if !issuer.Eligible {
+		a.badForm(w, r, errors.New("selected CA is not eligible to issue"))
+		return
+	}
+	var material certificate.Material
+	signingKey, err := a.cas.SigningKey(in.CAID)
+	if err != nil {
+		a.badForm(w, r, errors.New("selected CA cannot sign certificates"))
+		return
+	}
+	if r.FormValue("reuse_key") == "true" {
+		if !old.HasPrivateKey {
+			a.badForm(w, r, errors.New("existing private key is unavailable"))
+			return
+		}
+		keyBytes, err := a.certs.Bytes(id, "private.key")
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		parsed, err := ca.ParsePrivateKey(keyBytes)
+		if err != nil {
+			a.badForm(w, r, err)
+			return
+		}
+		material, _, err = certificate.IssueWithKey(in, issuer.Certificate, signingKey, parsed, time.Now())
+	} else {
+		material, _, err = certificate.Issue(in, issuer.Certificate, signingKey, time.Now())
+	}
+	if err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	meta := metadataFromInput(in, issuer.Certificate)
+	meta.ID = id
+	if r.FormValue("reuse_key") == "true" {
+		material.PrivateKeyPEM, _ = a.certs.Bytes(id, "private.key")
+	}
+	if err = a.certs.Replace(id, meta, material); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.logger.Info("certificate reissued", "certificate_id", id, "ca_id", in.CAID)
+	http.Redirect(w, r, "/certificates/"+id, http.StatusSeeOther)
+}
+func (a *application) certificateDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := a.certs.Delete(id); err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	a.logger.Info("certificate deleted", "certificate_id", id)
+	http.Redirect(w, r, "/certificates", http.StatusSeeOther)
+}
+func (a *application) certificateDownload(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	kind := r.PathValue("kind")
+	rec, err := a.certs.Get(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	cert, err := a.certs.Bytes(id, "certificate.crt")
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	var body []byte
+	switch kind {
+	case "certificate":
+		body = cert
+	case "key":
+		body, err = a.certs.Bytes(id, "private.key")
+	case "combined":
+		if !rec.HasPrivateKey {
+			http.Error(w, "private key is unavailable", http.StatusConflict)
+			return
+		}
+		keyBytes, e := a.certs.Bytes(id, "private.key")
+		if e != nil {
+			a.fail(w, e)
+			return
+		}
+		body = append(append([]byte{}, cert...), keyBytes...)
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "private key is unavailable", http.StatusConflict)
+		return
+	}
+	name := rec.ID + ".pem"
+	if kind == "key" {
+		name = rec.ID + ".key"
+	}
+	w.Header().Set("Content-Type", "application/x-pem-file")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	_, _ = w.Write(body)
+}
+func (a *application) certificatePKCS12(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		a.badForm(w, r, err)
+		return
+	}
+	password := r.FormValue("password")
+	if password == "" {
+		a.badForm(w, r, errors.New("PKCS#12 export password is required"))
+		return
+	}
+	id := r.PathValue("id")
+	rec, err := a.certs.Get(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !rec.HasPrivateKey {
+		a.badForm(w, r, errors.New("private key is unavailable"))
+		return
+	}
+	keyBytes, err := a.certs.Bytes(id, "private.key")
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	key, err := ca.ParsePrivateKey(keyBytes)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	issuer, err := a.cas.Get(rec.CAID)
+	if err != nil || issuer.Certificate == nil {
+		http.Error(w, "issuing CA certificate is unavailable", http.StatusConflict)
+		return
+	}
+	bundle, err := pkcs12.Encode(rand.Reader, key, rec.Certificate, []*x509.Certificate{issuer.Certificate}, password)
+	password = ""
+	if err != nil {
+		a.badForm(w, r, errors.New("could not create PKCS#12 bundle"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-pkcs12")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+id+`.p12"`)
+	_, _ = w.Write(bundle)
 }
 
 func (a *application) page(title, active, content string) http.HandlerFunc {
@@ -116,7 +753,14 @@ func (a *application) caDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item = ca.ApplyStatus(item, a.settings.CAExpiryWarningDays, a.settings.CAExpiryCriticalDays, time.Now())
-	a.render(w, page{Title: item.Name, Active: "cas", CA: &item, CSRF: csrfToken(w, r)})
+	certs, _ := a.certs.List()
+	associated := certs[:0]
+	for _, cert := range certs {
+		if cert.CAID == id {
+			associated = append(associated, cert)
+		}
+	}
+	a.render(w, page{Title: item.Name, Active: "cas", CA: &item, Certificates: associated, CSRF: csrfToken(w, r)})
 }
 func (a *application) caCreate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
@@ -277,6 +921,36 @@ func (a *application) caDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+id+`.crt"`)
 	_, _ = w.Write(pemEncode(rec.Certificate.Raw))
 }
+
+func metadataFromInput(in certificate.Input, issuer *x509.Certificate) certificate.Metadata {
+	var dns, ips []string
+	for _, v := range in.DNSNames {
+		dns = append(dns, strings.ToLower(strings.TrimSpace(v)))
+	}
+	for _, v := range in.IPAddresses {
+		if ip := net.ParseIP(strings.TrimSpace(v)); ip != nil {
+			ips = append(ips, ip.String())
+		}
+	}
+	return certificate.Metadata{CAID: in.CAID, TemplateID: in.TemplateID, CommonName: strings.TrimSpace(in.CommonName), Organization: in.Organization, OrganizationalUnit: in.OrganizationalUnit, Country: in.Country, Province: in.Province, Locality: in.Locality, DNSNames: dns, IPAddresses: ips, Issuer: issuer.Subject.String(), CreatedAt: time.Now().UTC()}
+}
+func metadataFromCert(c *x509.Certificate, caID string, chain [][]byte) certificate.Metadata {
+	return certificate.Metadata{CAID: caID, CommonName: c.Subject.CommonName, Organization: first(c.Subject.Organization), OrganizationalUnit: first(c.Subject.OrganizationalUnit), Country: first(c.Subject.Country), Province: first(c.Subject.Province), Locality: first(c.Subject.Locality), DNSNames: c.DNSNames, IPAddresses: ipsToStrings(c.IPAddresses), Issuer: c.Issuer.String(), Chain: chain, CreatedAt: time.Now().UTC()}
+}
+func first(v []string) string {
+	if len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+func ipsToStrings(v []net.IP) []string {
+	out := make([]string, 0, len(v))
+	for _, ip := range v {
+		out = append(out, ip.String())
+	}
+	return out
+}
+func (a *application) caSigningKey(id string) (any, error) { return a.cas.SigningKey(id) }
 func pemEncode(der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
@@ -302,6 +976,30 @@ func (a *application) fail(w http.ResponseWriter, err error) {
 	http.Error(w, "internal server error", http.StatusInternalServerError)
 }
 func (a *application) badForm(w http.ResponseWriter, r *http.Request, err error) {
+	if strings.HasPrefix(r.URL.Path, "/certificates") || strings.HasPrefix(r.URL.Path, "/templates") {
+		target, label := "/certificates", "Back to certificates"
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/certificates/import"):
+			target, label = "/certificates/import", "Back to import"
+		case strings.Contains(r.URL.Path, "/reissue"):
+			target, label = "/certificates/"+r.PathValue("id")+"/reissue", "Back to reissue"
+		case strings.Contains(r.URL.Path, "/create"):
+			target, label = "/certificates/new", "Back to issuance"
+		case strings.Contains(r.URL.Path, "/templates/save"):
+			target, label = "/templates/new", "Back to templates"
+			if id := r.FormValue("id"); identity.Validate(id, identity.Template) {
+				target, label = "/templates/"+id+"/edit", "Back to template"
+			}
+		case strings.HasPrefix(r.URL.Path, "/templates"):
+			target, label = "/templates", "Back to templates"
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		if e := a.templates.ExecuteTemplate(w, "layout.html", page{Title: "Certificate management", Error: err.Error(), Content: "The request could not be completed. Review the validation message and return to the form.", ActionURL: target, ActionLabel: label}); e != nil {
+			a.logger.Error("render rejected request", "error", e)
+		}
+		return
+	}
 	a.logger.Info("CA form rejected", "reason", err.Error())
 	items, _ := a.caListRecords()
 	title := "Certificate Authorities"
