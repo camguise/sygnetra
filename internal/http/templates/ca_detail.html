@@ -4,7 +4,7 @@
 
   <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
     <div class="min-w-0">
-      <p class="text-sm font-medium uppercase tracking-wide text-primary">Root certificate authority</p>
+
       <h1 class="mt-1 break-words text-3xl font-semibold tracking-tight">{{.CA.Name}}</h1>
       <p class="mt-2 font-mono text-xs text-base-content/60">{{.CA.ID}}</p>
     </div>
@@ -17,16 +17,16 @@
         <h2 id="ca-status-heading" class="text-sm font-semibold uppercase tracking-wide text-base-content/60">CA status</h2>
         <div class="mt-2 flex flex-wrap items-center gap-2">
           {{if .CA.ValidityStatus}}
-            {{if eq .CA.ValidityStatus "Active"}}<span class="badge badge-success badge-lg">Active</span>
-            {{else if eq .CA.ValidityStatus "Expiring soon"}}<span class="badge badge-warning badge-lg">Expiring soon</span>
-            {{else if eq .CA.ValidityStatus "Critical expiry"}}<span class="badge badge-error badge-lg">Critical expiry</span>
-            {{else}}<span class="badge badge-error badge-lg">Expired</span>{{end}}
-          {{else}}<span class="badge badge-error badge-lg">Validity unavailable</span>{{end}}
-          {{range .CA.Operational}}{{if eq . "Invalid"}}<span class="badge badge-error badge-outline">Invalid</span>{{else}}<span class="badge badge-outline">{{.}}</span>{{end}}{{end}}
+            {{if eq .CA.ValidityStatus "Active"}}<span class="badge badge-soft badge-success badge-lg">Active</span>
+            {{else if eq .CA.ValidityStatus "Expiring soon"}}<span class="badge badge-soft badge-warning badge-lg">Expiring soon</span>
+            {{else if eq .CA.ValidityStatus "Critical expiry"}}<span class="badge badge-soft badge-error badge-lg">Critical expiry</span>
+            {{else}}<span class="badge badge-soft badge-error badge-lg">Expired</span>{{end}}
+          {{else}}<span class="badge badge-soft badge-error badge-lg">Validity unavailable</span>{{end}}
+          {{range .CA.Operational}}{{if eq . "Invalid"}}<span class="badge badge-soft badge-error">Invalid</span>{{else}}<span class="badge badge-soft">{{.}}</span>{{end}}{{end}}
         </div>
       </div>
       <div class="flex items-center gap-3 sm:border-l sm:border-base-300 sm:pl-5">
-        {{if .CA.Eligible}}<span class="badge badge-success badge-outline">Eligible to issue</span><span class="text-sm text-base-content/70">Issuance is available</span>{{else}}<span class="badge badge-ghost">Not eligible to issue</span><span class="text-sm text-base-content/70">Review the conditions above</span>{{end}}
+        {{if .CA.Eligible}}<span class="badge badge-soft badge-success">Eligible to issue</span><span class="text-sm text-base-content/70">Issuance is available</span>{{else}}<span class="badge badge-soft">Not eligible to issue</span><span class="text-sm text-base-content/70">Review the conditions above</span>{{end}}
       </div>
     </div>
   </section>

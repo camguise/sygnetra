@@ -44,6 +44,9 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 	if get.Code != 200 || csrf == "" {
 		t.Fatalf("issue form status=%d", get.Code)
 	}
+	if !strings.Contains(get.Body.String(), `id="issue-ecdsa-settings" hidden`) || !strings.Contains(get.Body.String(), `class="input input-bordered w-full"`) {
+		t.Fatal("issue form did not render the selected algorithm controls or aligned inputs")
+	}
 	templates, err := tpl.NewStore(root).List()
 	if err != nil || len(templates) == 0 {
 		t.Fatalf("default template missing: %v", err)
@@ -67,6 +70,11 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 	h.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/certificates/"+id, nil))
 	if detail.Code != 200 || !strings.Contains(detail.Body.String(), "*.example.test") {
 		t.Fatalf("detail status=%d body=%s", detail.Code, detail.Body.String())
+	}
+	list := httptest.NewRecorder()
+	h.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/certificates", nil))
+	if list.Code != 200 || !strings.Contains(list.Body.String(), "card card-border") || strings.Contains(list.Body.String(), "<table class=\"table\"") {
+		t.Fatalf("certificate card list status=%d body=%s", list.Code, list.Body.String())
 	}
 	reissueGet := httptest.NewRecorder()
 	h.ServeHTTP(reissueGet, httptest.NewRequest(http.MethodGet, "/certificates/"+id+"/reissue", nil))
@@ -142,6 +150,11 @@ func TestTemplateDefaultCreateChangeAndDelete(t *testing.T) {
 		t.Fatalf("template create status=%d body=%s", created.Code, created.Body.String())
 	}
 	id := strings.TrimPrefix(created.Header().Get("Location"), "/templates/")
+	edit := httptest.NewRecorder()
+	h.ServeHTTP(edit, httptest.NewRequest(http.MethodGet, "/templates/"+id+"/edit", nil))
+	if edit.Code != 200 || !strings.Contains(edit.Body.String(), `id="template-rsa-settings" hidden`) || !strings.Contains(edit.Body.String(), `id="template-ecdsa-settings"`) {
+		t.Fatalf("ECDSA template form visibility status=%d", edit.Code)
+	}
 	if changed := post("/templates/"+id+"/default", url.Values{"csrf_token": {csrf}}); changed.Code != http.StatusSeeOther {
 		t.Fatalf("set default status=%d", changed.Code)
 	}
