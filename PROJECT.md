@@ -127,6 +127,140 @@ The interface should be responsive, consistent and use DaisyUI
 components. Keep interactions understandable and avoid unnecessary
 visual complexity.
 
+### Visual design and user experience
+
+UI quality is part of feature completion. A feature is not complete
+merely because its backend works; its user-facing workflows must also
+be clear, consistent and usable.
+
+Use the Phase 1 interface as the initial visual baseline. New pages and
+features must feel like part of the same application and follow its
+established layout, typography, spacing, colours, component sizing and
+interaction patterns. When improving existing pages, preserve the
+established visual direction unless there is a clear usability reason
+to change it.
+
+Use DaisyUI components and Tailwind utilities deliberately:
+
+-   Prefer suitable DaisyUI components over custom implementations of
+    common interface elements.
+-   Use cards and clearly structured sections to group related
+    information, not as decoration around every element.
+-   Use tables for comparable resource data and provide sensible
+    alignment, spacing and responsive behaviour.
+-   Use consistent badges for resource statuses and alerts for
+    important contextual messages.
+-   Use appropriate buttons, dropdowns, tabs, modals and form controls
+    with consistent sizing and visual importance.
+-   Establish a clear hierarchy between page titles, descriptions,
+    section headings, primary actions and supporting information.
+-   Use whitespace and alignment to make pages easy to scan. Avoid
+    cramped layouts, excessive nesting, unnecessary borders and
+    visual clutter.
+-   Use colour purposefully and consistently. Do not rely on colour
+    alone to communicate status or meaning.
+
+Forms and workflows:
+
+-   Give forms a clear title and, where useful, a short explanation of
+    what the operation will do.
+-   Group related fields into logical sections and use a sensible
+    order that follows the user's workflow.
+-   Provide visible labels, concise help text where it adds value,
+    appropriate input types and clear required/optional indicators.
+-   Keep advanced or infrequently changed options from overwhelming
+    the primary workflow; use progressive disclosure where appropriate.
+-   Show validation errors next to the relevant fields and preserve
+    valid user input when a submission fails.
+-   Make primary, secondary and destructive actions visually distinct.
+-   Require clear confirmation for destructive or difficult-to-reverse
+    actions.
+
+Every relevant page or interaction must account for its state:
+
+-   Provide useful empty states with a clear explanation and an
+    appropriate next action where possible.
+-   Provide clear success, warning and error feedback.
+-   Show loading or in-progress feedback for operations that take time.
+-   Prevent accidental duplicate submissions where appropriate.
+-   Make disabled or unavailable actions understandable rather than
+    silently omitting necessary context.
+
+Responsive design and accessibility:
+
+-   Ensure pages and workflows remain usable on desktop, tablet and
+    narrow screens.
+-   Do not rely on hover as the only way to discover or operate a
+    control.
+-   Use semantic HTML, associated form labels, keyboard-accessible
+    controls, visible focus states and sufficient contrast.
+-   Ensure dialogs and interactive controls can be operated using a
+    keyboard.
+-   Preserve the security properties of Go `html/template`; do not
+    bypass contextual HTML escaping for presentation convenience.
+
+### Reusable UI components and patterns
+
+Build a small, consistent set of reusable server-rendered UI components
+using Go `html/template` partials and the existing DaisyUI/Tailwind
+stack. Reuse should reduce duplication and keep behaviour and styling
+consistent across features.
+
+Establish or reuse shared patterns for the following where they are
+needed by more than one page or workflow:
+
+-   Application shell and page layout, including navigation and
+    responsive content containers.
+-   Page headers with title, optional description, breadcrumbs where
+    useful, and primary page actions.
+-   Section headings and content groupings.
+-   Resource tables and consistent table actions.
+-   Status badges and status summaries, including consistent visual
+    treatment for CA and certificate validity and operational states.
+-   Form fields, field groups, help text and validation messages.
+-   Alerts and operation feedback for success, warning and errors.
+-   Empty states.
+-   Confirmation dialogs for destructive actions.
+-   Loading indicators and HTMX request feedback.
+-   Search, filter and pagination controls when required by resource
+    listings.
+
+Implement these as reusable template partials, template functions or
+small shared UI patterns appropriate to the existing Go architecture.
+Keep component interfaces simple and pass the data they need explicitly.
+Use DaisyUI components and shared Tailwind classes rather than copying
+large blocks of markup and styling between pages.
+
+Do not build an elaborate component framework or create abstractions
+for one-off elements. Extract a shared component when it is already
+reused or when a clearly recurring pattern is being introduced. Improve
+an existing shared component when a common pattern needs to change,
+rather than creating a competing variant without a clear reason.
+
+Reusable components must support the application's server-rendered
+and HTMX interaction model. Keep URLs, browser history, form semantics,
+validation and server-side security behaviour correct when content is
+updated dynamically.
+
+### UI implementation and completion standard
+
+For every phase that adds or changes user-facing functionality:
+
+-   Inspect existing pages and shared components before designing new
+    screens.
+-   Include the UI, interaction states and responsive behaviour in the
+    implementation plan; do not treat visual polish as optional
+    follow-up work.
+-   Reuse the established visual design and shared components.
+-   Implement the complete user workflow, including empty, loading,
+    validation, success and error states as applicable.
+-   Review the changed pages alongside existing pages for consistency.
+-   Verify the primary workflows, keyboard usability and responsive
+    layouts as appropriate.
+-   Do not consider a feature complete if its interface is functional
+    but confusing, inconsistent or materially less usable than the
+    rest of the application.
+
 ### Resource identifiers
 
 Every persistent resource type that can have multiple instances must
@@ -276,17 +410,28 @@ CA remains usable unless manually disabled.
 
 ### 4.4 CA status
 
-Show clear status information, including:
+Show exactly one determinable certificate validity status:
 
--   Active.
--   Expiring soon.
--   Expired.
--   Missing private key.
--   Invalid.
--   Issuance disabled.
+-   **Active**: more than the warning threshold remains before `NotAfter`.
+-   **Expiring soon**: within the warning threshold, but outside the
+    critical threshold.
+-   **Critical expiry**: within the critical threshold, but not expired.
+-   **Expired**: the certificate's `NotAfter` time has passed.
 
-Expiry thresholds are configurable application settings. Do not
-hard-code the thresholds into business logic.
+Use defaults of 90 days for the warning threshold and 30 days for the
+critical threshold. The thresholds are configurable application
+settings and must not be hard-coded into business logic. The four
+validity statuses are mutually exclusive. If the certificate is invalid
+so its validity cannot be reliably determined, show **Invalid** without
+assigning a validity status.
+
+Show these additional operational conditions independently of validity
+status: **Missing private key**, **Issuance disabled**, and **Invalid**.
+They may appear alongside a determinable validity status and must not
+suppress it. Issuance eligibility is a separate calculation: issuance
+requires a valid certificate, a usable matching private key, an
+unexpired certificate, and issuance not manually disabled. Expiring
+soon or critical expiry alone does not prevent issuance.
 
 ### 4.5 CA deletion
 

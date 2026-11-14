@@ -18,7 +18,11 @@
         <div class="badge badge-warning">Development only</div>
       </header>
       <main class="flex-1 p-5 sm:p-8"><div class="mx-auto w-full max-w-5xl">
-        <div class="card bg-base-100 shadow-sm"><div class="card-body"><h1 class="card-title">{{.Title}}</h1><p>{{.Content}}</p></div></div>
+        {{if eq .Active "cas"}}
+          {{if .CA}}{{template "ca-detail" .}}{{else if eq .Title "Add Certificate Authority"}}{{template "ca-new" .}}{{else}}{{template "ca-list" .}}{{end}}
+        {{else}}
+          <div class="card bg-base-100 shadow-sm"><div class="card-body"><h1 class="card-title">{{.Title}}</h1><p>{{.Content}}</p></div></div>
+        {{end}}
       </div></main>
       <footer class="footer footer-center p-4 text-sm text-base-content/60">Sygnetra · Local development</footer>
     </div>

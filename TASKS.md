@@ -50,29 +50,43 @@ relevant verification.
 
 ## Phase 2 --- Certificate Authority
 
--   [ ] Define CA metadata model and storage format.
--   [ ] Implement CA listing and detail views.
--   [ ] Implement CA creation form and validation.
--   [ ] Generate RSA 4096-bit root CA by default.
--   [ ] Support ECDSA P-384 CA generation.
--   [ ] Set CA basic constraints, path length and key usage correctly.
--   [ ] Implement CA certificate and private-key storage.
--   [ ] Implement CA import for PEM and DER certificates.
--   [ ] Implement optional private-key import (PKCS#8 and traditional
+-   [x] Define CA metadata model and storage format.
+-   [x] Implement CA listing and detail views.
+-   [x] Implement CA creation form and validation.
+-   [x] Generate RSA 4096-bit root CA by default.
+-   [x] Support ECDSA P-384 CA generation.
+-   [x] Set CA basic constraints, path length and key usage correctly.
+-   [x] Implement CA certificate and private-key storage.
+-   [x] Implement CA import for PEM and DER certificates.
+-   [x] Implement optional private-key import (PKCS#8 and traditional
     RSA PEM as applicable).
--   [ ] Support combined PEM CA import.
--   [ ] Validate CA constraints, self-signature, validity and
+-   [x] Support combined PEM CA import.
+-   [x] Validate CA constraints, self-signature, validity and
     key/certificate match.
--   [ ] Support imported CA without private key.
--   [ ] Implement friendly-name editing.
--   [ ] Implement issuance enable/disable.
--   [ ] Display CA status and configurable expiry status.
+-   [x] Support imported CA without private key.
+-   [x] Implement friendly-name editing.
+-   [x] Implement issuance enable/disable.
+-   [x] Persist expiry settings in `config/settings.json`, defaulting to
+    90-day warning and 30-day critical thresholds, and validate them at
+    startup.
+-   [x] Calculate and display one mutually exclusive validity status
+    (Active, Expiring soon, Critical expiry or Expired), using 90-day
+    warning and 30-day critical defaults with configurable thresholds.
+-   [x] Display Missing private key, Issuance disabled and Invalid as
+    independent conditions; keep issuance eligibility separate and do
+    not invent validity status when validity cannot be determined.
 -   [ ] Display certificates associated with each CA (once certificate
     records exist).
--   [ ] Implement CA public-certificate download.
--   [ ] Implement CA deletion blocked when associated certificates
+-   [x] Implement CA public-certificate download.
+-   [x] Implement CA deletion blocked when associated certificates
     exist.
--   [ ] Add focused CA generation/import/validation tests.
+-   [x] Add focused CA generation/import/validation tests.
+    Include focused coverage for mutually exclusive validity boundaries,
+    independent operational conditions and issuance eligibility.
+-   [x] Implement polished, consistent UI using the established
+      application design and DaisyUI components.
+-   [x] Implement appropriate loading, empty, success and error states.
+-   [x] Verify responsive layouts and primary user workflows.
 
 ## Phase 3 --- Certificate management
 
@@ -148,6 +162,12 @@ relevant verification.
 -   [ ] Add focused signing, SAN, import, PKCS#12, reissue and
     key-replacement tests.
 
+### UI/UX
+-   [ ] Implement polished, consistent UI using the established
+      application design and DaisyUI components.
+-   [ ] Implement appropriate loading, empty, success and error states.
+-   [ ] Verify responsive layouts and primary user workflows.
+
 ## Phase 4 --- Administration
 
 -   [ ] Implement application settings JSON model and persistence.
@@ -159,6 +179,10 @@ relevant verification.
 -   [ ] Ensure deployment configuration remains environment-based.
 -   [ ] Do not add APP_NAME.
 -   [ ] Verify settings persist across container restarts.
+-   [ ] Implement polished, consistent UI using the established
+      application design and DaisyUI components.
+-   [ ] Implement appropriate loading, empty, success and error states.
+-   [ ] Verify responsive layouts and primary user workflows.
 
 ## Phase 5 --- Authentication
 
@@ -178,6 +202,10 @@ relevant verification.
     mode.
 -   [ ] Ensure secrets and tokens are never logged.
 -   [ ] Add focused OIDC validation tests.
+-   [ ] Implement polished, consistent UI using the established
+      application design and DaisyUI components.
+-   [ ] Implement appropriate loading, empty, success and error states.
+-   [ ] Verify responsive layouts and primary user workflows.
 
 ## Phase 6 --- Authorisation
 
@@ -199,6 +227,10 @@ relevant verification.
 -   [ ] Protect private-key downloads and exports by role.
 -   [ ] Prevent removal or disabling of the last enabled administrator.
 -   [ ] Add focused identity-binding and RBAC tests.
+-   [ ] Implement polished, consistent UI using the established
+      application design and DaisyUI components.
+-   [ ] Implement appropriate loading, empty, success and error states.
+-   [ ] Verify responsive layouts and primary user workflows.
 
 ## Phase 7 --- Hardening
 
@@ -217,6 +249,10 @@ relevant verification.
 -   [ ] Add concise deployment and operational instructions.
 -   [ ] Review deferred features to ensure none were implemented
     accidentally.
+-   [ ] Implement polished, consistent UI using the established
+      application design and DaisyUI components.
+-   [ ] Implement appropriate loading, empty, success and error states.
+-   [ ] Verify responsive layouts and primary user workflows.
 
 ## Deferred --- do not implement in the initial release
 

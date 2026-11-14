@@ -1,0 +1,52 @@
+{{define "ca-list"}}
+<section class="space-y-6">
+  <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <p class="text-sm font-medium uppercase tracking-wide text-primary">Trust</p>
+      <h1 class="mt-1 text-3xl font-semibold tracking-tight">Certificate Authorities</h1>
+      <p class="mt-2 max-w-2xl text-base-content/70">Manage root CAs and control which ones are available for issuance.</p>
+    </div>
+    <a class="btn btn-primary shrink-0" href="/cas/new">Add a CA</a>
+  </header>
+
+  {{if .Error}}<div role="alert" class="alert alert-error"><span>{{.Error}}</span></div>{{end}}
+
+  {{if .CAs}}
+    <div class="space-y-3">
+      {{range .CAs}}
+        <article class="card card-border bg-base-100 shadow-sm">
+          <div class="card-body gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+            <div class="min-w-0 flex-1">
+              <h2 class="truncate text-lg font-semibold"><a class="link link-hover" href="/cas/{{.ID}}">{{.Name}}</a></h2>
+              <p class="mt-1 break-words text-sm text-base-content/70">{{if .Subject}}{{.Subject}}{{else}}Certificate details unavailable{{end}}</p>
+              <p class="mt-1 font-mono text-xs text-base-content/50">{{.ID}}</p>
+            </div>
+            <div class="flex min-w-0 flex-wrap items-center gap-2 sm:max-w-sm sm:justify-end">
+              {{if .ValidityStatus}}
+                {{if eq .ValidityStatus "Active"}}<span class="badge badge-success">Active</span>
+                {{else if eq .ValidityStatus "Expiring soon"}}<span class="badge badge-warning">Expiring soon</span>
+                {{else if eq .ValidityStatus "Critical expiry"}}<span class="badge badge-error">Critical expiry</span>
+                {{else}}<span class="badge badge-error">Expired</span>{{end}}
+              {{else}}<span class="badge badge-error">Invalid</span>{{end}}
+              {{range .Operational}}
+                {{if eq . "Invalid"}}<span class="badge badge-error">Invalid</span>{{else}}<span class="badge badge-outline">{{.}}</span>{{end}}
+              {{end}}
+              {{if .Eligible}}<span class="badge badge-outline badge-success">Issuing</span>{{else}}<span class="badge badge-ghost">Not eligible</span>{{end}}
+            </div>
+            <a class="btn btn-ghost btn-sm self-start shrink-0 sm:self-auto" href="/cas/{{.ID}}" aria-label="View {{.Name}}">View <span aria-hidden="true">→</span></a>
+          </div>
+        </article>
+      {{end}}
+    </div>
+  {{else}}
+    <section class="card card-border bg-base-100 shadow-sm" aria-labelledby="empty-cas-title">
+      <div class="card-body items-start gap-3 p-6 sm:p-8">
+        <div class="badge badge-primary badge-outline">Getting started</div>
+        <h2 id="empty-cas-title" class="card-title text-xl">No CAs yet</h2>
+        <p class="max-w-xl text-base-content/70">Create a new root CA for your environment or import one you already manage. Imported CAs can be inspected without a private key.</p>
+        <a class="btn btn-primary mt-2" href="/cas/new">Create or import a CA</a>
+      </div>
+    </section>
+  {{end}}
+</section>
+{{end}}

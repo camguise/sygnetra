@@ -1,0 +1,72 @@
+{{define "ca-new"}}
+<section class="mx-auto max-w-4xl space-y-5">
+  <nav aria-label="Breadcrumb"><a class="link link-hover text-sm" href="/cas">Certificate Authorities</a><span class="px-2 text-base-content/40" aria-hidden="true">/</span><span class="text-sm text-base-content/70">Add CA</span></nav>
+  <header>
+    <p class="text-sm font-medium uppercase tracking-wide text-primary">Trust</p>
+    <h1 class="mt-1 text-3xl font-semibold tracking-tight">Add a Certificate Authority</h1>
+    <p class="mt-2 max-w-2xl text-base-content/70">Create a new self-signed root, or import an existing CA certificate. Choose one workflow below.</p>
+  </header>
+  {{if .Error}}<div role="alert" class="alert alert-error"><span>{{.Error}}</span></div>{{end}}
+
+  <div class="tabs tabs-lift">
+    <input type="radio" name="ca-workflow" class="tab" aria-label="Create a CA" checked="checked">
+    <div class="tab-content rounded-box border-base-300 bg-base-100 p-4 sm:p-6">
+      <form method="post" action="/cas/create" class="space-y-6">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <div>
+          <h2 class="text-xl font-semibold">Create a root CA</h2>
+          <p class="mt-1 text-sm text-base-content/70">The friendly name is for Sygnetra. The Common Name becomes part of the certificate subject.</p>
+        </div>
+        <fieldset class="fieldset rounded-box border border-base-300 p-4 sm:p-5">
+          <legend class="fieldset-legend px-1">Identity</legend>
+          <div class="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+            <label class="form-control w-full"><span class="label-text mb-1 font-medium">Friendly name <span class="text-error" aria-hidden="true">*</span></span><input required maxlength="120" name="name" class="input input-bordered w-full" aria-required="true" autocomplete="off"><span class="mt-1 text-xs text-base-content/60">A short label shown in the CA list.</span></label>
+            <label class="form-control w-full"><span class="label-text mb-1 font-medium">Common Name <span class="text-error" aria-hidden="true">*</span></span><input required maxlength="64" name="common_name" class="input input-bordered w-full" aria-required="true" autocomplete="organization-title"><span class="mt-1 text-xs text-base-content/60">Certificate subject identity.</span></label>
+            <label class="form-control w-full"><span class="label-text mb-1">Organisation</span><input name="organization" maxlength="64" class="input input-bordered w-full" autocomplete="organization"></label>
+            <label class="form-control w-full"><span class="label-text mb-1">Organisational Unit</span><input name="organizational_unit" maxlength="64" class="input input-bordered w-full"></label>
+            <label class="form-control w-full"><span class="label-text mb-1">Country code</span><input name="country" maxlength="2" pattern="[A-Za-z]{2}" title="Use a two-letter country code" class="input input-bordered w-full" autocomplete="country"></label>
+            <label class="form-control w-full"><span class="label-text mb-1">State or Province</span><input name="province" maxlength="64" class="input input-bordered w-full" autocomplete="address-level1"></label>
+            <label class="form-control w-full sm:col-span-2"><span class="label-text mb-1">Locality</span><input name="locality" maxlength="64" class="input input-bordered w-full" autocomplete="address-level2"></label>
+          </div>
+        </fieldset>
+        <fieldset class="fieldset rounded-box border border-base-300 p-4 sm:p-5">
+          <legend class="fieldset-legend px-1">Key and lifetime</legend>
+          <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <label class="form-control w-full"><span class="label-text mb-1 font-medium">Key algorithm</span><select name="algorithm" class="select select-bordered w-full"><option value="rsa">RSA 4096 (recommended default)</option><option value="ecdsa">ECDSA P-384</option></select><span class="mt-1 text-xs text-base-content/60">The private key is stored locally with restricted permissions.</span></label>
+            <label class="form-control w-full"><span class="label-text mb-1 font-medium">Validity period</span><div class="join w-full"><input type="number" name="validity_days" min="1" max="36500" value="3650" class="input input-bordered join-item w-full" aria-label="Validity period in days"><span class="join-item flex items-center border border-base-300 bg-base-200 px-3 text-sm">days</span></div><span class="mt-1 text-xs text-base-content/60">Default: 3,650 days (10 years).</span></label>
+          </div>
+        </fieldset>
+        <div class="flex flex-col-reverse gap-2 border-t border-base-200 pt-4 sm:flex-row sm:justify-end">
+          <a class="btn btn-ghost" href="/cas">Cancel</a>
+          <button class="btn btn-primary">Create CA</button>
+        </div>
+      </form>
+    </div>
+
+    <input type="radio" name="ca-workflow" class="tab" aria-label="Import an existing CA">
+    <div class="tab-content rounded-box border-base-300 bg-base-100 p-4 sm:p-6">
+      <form method="post" action="/cas/import" enctype="multipart/form-data" class="space-y-6">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <div>
+          <h2 class="text-xl font-semibold">Import an existing CA</h2>
+          <p class="mt-1 text-sm text-base-content/70">Sygnetra checks the CA certificate before saving it. A private key is optional; without one, the CA cannot issue.</p>
+        </div>
+        <label class="form-control w-full max-w-xl"><span class="label-text mb-1 font-medium">Friendly name <span class="text-error" aria-hidden="true">*</span></span><input required maxlength="120" name="name" class="input input-bordered w-full" aria-required="true" autocomplete="off"><span class="mt-1 text-xs text-base-content/60">This label is independent of the certificate Common Name.</span></label>
+        <fieldset class="fieldset rounded-box border border-base-300 p-4 sm:p-5">
+          <legend class="fieldset-legend px-1">Certificate and key files</legend>
+          <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <label class="form-control w-full"><span class="label-text mb-1 font-medium">CA certificate</span><input type="file" name="certificate" accept=".pem,.crt,.cer,.der" class="file-input file-input-bordered w-full"><span class="mt-1 text-xs text-base-content/60">Required when using separate files. PEM or DER.</span></label>
+            <label class="form-control w-full"><span class="label-text mb-1">Private key <span class="font-normal text-base-content/60">(optional)</span></span><input type="file" name="private_key" accept=".pem,.key" class="file-input file-input-bordered w-full"><span class="mt-1 text-xs text-base-content/60">PEM PKCS#8 or traditional RSA.</span></label>
+          </div>
+          <div class="divider my-1 text-xs text-base-content/60">OR</div>
+          <label class="form-control w-full"><span class="label-text mb-1 font-medium">Combined PEM file</span><input type="file" name="combined_pem" accept=".pem" class="file-input file-input-bordered w-full"><span class="mt-1 text-xs text-base-content/60">Use this when the certificate and optional private key are in one file.</span></label>
+        </fieldset>
+        <div class="flex flex-col-reverse gap-2 border-t border-base-200 pt-4 sm:flex-row sm:justify-end">
+          <a class="btn btn-ghost" href="/cas">Cancel</a>
+          <button class="btn btn-primary">Import CA</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{{end}}

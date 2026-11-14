@@ -27,8 +27,13 @@ func main() {
 		logger.Error("initialize data directory", "error", err)
 		os.Exit(1)
 	}
+	settings, err := config.LoadSettings(cfg.DataDir)
+	if err != nil {
+		logger.Error("load application settings", "error", err)
+		os.Exit(1)
+	}
 
-	server := &http.Server{Addr: cfg.ListenAddress, Handler: httpapp.NewHandler(logger), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: cfg.ListenAddress, Handler: httpapp.NewHandler(logger, cfg.DataDir, settings), ReadHeaderTimeout: 5 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {

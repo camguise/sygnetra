@@ -125,6 +125,33 @@ tests passed if they were not run.
 -   Keep UI controls consistent and accessible.
 -   Do not implement client-side-only permission checks.
 
+### UI/UX implementation standards
+
+UI quality is part of feature completion, not a separate optional task.
+
+- Inspect existing pages and components before implementing new UI.
+- Follow the established Phase 1 visual design and application layout.
+- Reuse existing components and styling patterns wherever practical.
+- Use DaisyUI components appropriately rather than recreating standard
+  UI elements unnecessarily.
+- Maintain consistent typography, spacing, alignment, colours and
+  component sizing.
+- Give every page a clear visual hierarchy and sensible content layout.
+- Group related form fields and provide clear labels and helpful
+  descriptions.
+- Use consistent status badges, alerts and action button styles.
+- Provide appropriate loading, empty, success, validation and error
+  states.
+- Make destructive actions clearly distinguishable and require
+  confirmation.
+- Ensure pages are responsive and accessible.
+- Avoid unnecessary decorative elements, excessive cards and visual
+  clutter.
+- Do not treat a functional but poorly presented interface as complete.
+
+Before marking a feature complete, review its UI against the existing
+application and verify its primary workflows.
+
 ## 7. Certificate and cryptography rules
 
 These rules are mandatory:
@@ -136,6 +163,16 @@ These rules are mandatory:
 -   Verify certificate/private-key correspondence whenever both are
     supplied.
 -   Verify imported CA self-signature and CA constraints.
+-   Calculate CA validity status independently from operational
+    conditions. Exactly one validity status applies when validity is
+    determinable: Active, Expiring soon, Critical expiry, or Expired.
+    Defaults are 90 days warning and 30 days critical. Missing private
+    key, Issuance disabled, and Invalid are independent conditions and
+    must not suppress a determinable validity status. If validity cannot
+    be reliably determined, report Invalid without inventing a validity
+    status. Calculate issuance eligibility separately; it requires a
+    valid, unexpired certificate, a usable matching private key, and
+    issuance enabled.
 -   Enforce server-certificate constraints and extensions from
     `PROJECT.md`.
 -   SANs are authoritative for DNS/IP identity.

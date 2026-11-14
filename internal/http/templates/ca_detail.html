@@ -1,0 +1,86 @@
+{{define "ca-detail"}}
+<section class="mx-auto max-w-5xl space-y-6">
+  <nav aria-label="Breadcrumb"><a class="link link-hover text-sm" href="/cas">Certificate Authorities</a><span class="px-2 text-base-content/40" aria-hidden="true">/</span><span class="text-sm text-base-content/70">{{.CA.Name}}</span></nav>
+
+  <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div class="min-w-0">
+      <p class="text-sm font-medium uppercase tracking-wide text-primary">Root certificate authority</p>
+      <h1 class="mt-1 break-words text-3xl font-semibold tracking-tight">{{.CA.Name}}</h1>
+      <p class="mt-2 font-mono text-xs text-base-content/60">{{.CA.ID}}</p>
+    </div>
+    {{if .CA.Certificate}}<a class="btn btn-outline shrink-0" href="/cas/{{.CA.ID}}/download">Download certificate</a>{{end}}
+  </header>
+
+  <section class="card card-border bg-base-100 shadow-sm" aria-labelledby="ca-status-heading">
+    <div class="card-body gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+      <div>
+        <h2 id="ca-status-heading" class="text-sm font-semibold uppercase tracking-wide text-base-content/60">CA status</h2>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          {{if .CA.ValidityStatus}}
+            {{if eq .CA.ValidityStatus "Active"}}<span class="badge badge-success badge-lg">Active</span>
+            {{else if eq .CA.ValidityStatus "Expiring soon"}}<span class="badge badge-warning badge-lg">Expiring soon</span>
+            {{else if eq .CA.ValidityStatus "Critical expiry"}}<span class="badge badge-error badge-lg">Critical expiry</span>
+            {{else}}<span class="badge badge-error badge-lg">Expired</span>{{end}}
+          {{else}}<span class="badge badge-error badge-lg">Validity unavailable</span>{{end}}
+          {{range .CA.Operational}}{{if eq . "Invalid"}}<span class="badge badge-error badge-outline">Invalid</span>{{else}}<span class="badge badge-outline">{{.}}</span>{{end}}{{end}}
+        </div>
+      </div>
+      <div class="flex items-center gap-3 sm:border-l sm:border-base-300 sm:pl-5">
+        {{if .CA.Eligible}}<span class="badge badge-success badge-outline">Eligible to issue</span><span class="text-sm text-base-content/70">Issuance is available</span>{{else}}<span class="badge badge-ghost">Not eligible to issue</span><span class="text-sm text-base-content/70">Review the conditions above</span>{{end}}
+      </div>
+    </div>
+  </section>
+
+  {{if .CA.Invalid}}<div role="alert" class="alert alert-error"><span><strong>CA validation failed.</strong> Issuance is unavailable. Any determinable certificate expiry status is still shown above.</span></div>{{end}}
+
+  <section class="card card-border bg-base-100 shadow-sm" aria-labelledby="certificate-details-heading">
+    <div class="card-body p-4 sm:p-6">
+      <div class="mb-2"><h2 id="certificate-details-heading" class="card-title">Certificate details</h2><p class="mt-1 text-sm text-base-content/70">Identity and validity from the CA certificate.</p></div>
+      <dl class="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Subject</dt><dd class="mt-1 break-words font-medium">{{if .CA.Subject}}{{.CA.Subject}}{{else}}Unavailable{{end}}</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Issuer</dt><dd class="mt-1 break-words font-medium">{{if .CA.Issuer}}{{.CA.Issuer}}{{else}}Unavailable{{end}}</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Valid from</dt><dd class="mt-1 font-medium">{{if .CA.NotBefore.IsZero}}Unavailable{{else}}{{.CA.NotBefore.Format "2006-01-02 15:04 MST"}}{{end}}</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Expires</dt><dd class="mt-1 font-medium">{{if .CA.NotAfter.IsZero}}Unavailable{{else}}{{.CA.NotAfter.Format "2006-01-02 15:04 MST"}}{{end}}</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Public key</dt><dd class="mt-1 font-medium">{{if .CA.PublicKeyAlgorithm}}{{.CA.PublicKeyAlgorithm}}{{else}}Unavailable{{end}}</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Private key</dt><dd class="mt-1 font-medium">{{if .CA.HasPrivateKey}}Available locally{{else}}Not imported{{end}}</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Associated certificates</dt><dd class="mt-1 font-medium">None recorded</dd></div>
+        <div class="border-t border-base-200 py-3"><dt class="text-xs font-medium uppercase tracking-wide text-base-content/60">Issuance setting</dt><dd class="mt-1 font-medium">{{if .CA.IssuanceEnabled}}Enabled{{else}}Disabled{{end}}</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="card card-border bg-base-100 shadow-sm" aria-labelledby="manage-ca-heading">
+    <div class="card-body p-4 sm:p-6">
+      <div><h2 id="manage-ca-heading" class="card-title">Manage CA</h2><p class="mt-1 text-sm text-base-content/70">Update the label or change whether this CA may be selected for issuance.</p></div>
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <form method="post" action="/cas/{{.CA.ID}}/name" class="space-y-3">
+          <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+          <label class="form-control w-full"><span class="label-text mb-1 font-medium">Friendly name</span><input required maxlength="120" name="name" value="{{.CA.Name}}" class="input input-bordered w-full" autocomplete="off"></label>
+          <button class="btn btn-primary btn-sm">Save name</button>
+        </form>
+        <div class="space-y-3">
+          <div><h3 class="font-medium">Certificate issuance</h3><p class="mt-1 text-sm text-base-content/70">Current setting: <strong>{{if .CA.IssuanceEnabled}}Enabled{{else}}Disabled{{end}}</strong></p></div>
+          <form method="post" action="/cas/{{.CA.ID}}/issuance"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="enabled" value="{{if .CA.IssuanceEnabled}}false{{else}}true{{end}}"><button class="btn btn-outline btn-sm">{{if .CA.IssuanceEnabled}}Disable issuance{{else}}Enable issuance{{end}}</button></form>
+        </div>
+      </div>
+      <div class="divider my-1"></div>
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div><h3 class="font-medium text-error">Delete this CA</h3><p class="text-sm text-base-content/70">Deletion is blocked while certificates are associated.</p></div>
+        <button type="button" class="btn btn-error btn-outline btn-sm" onclick="document.getElementById('delete-ca-dialog').showModal()">Delete CA</button>
+      </div>
+    </div>
+  </section>
+
+  <dialog id="delete-ca-dialog" class="modal" aria-labelledby="delete-ca-title">
+    <div class="modal-box">
+      <h2 id="delete-ca-title" class="text-xl font-semibold">Delete {{.CA.Name}}?</h2>
+      <p class="mt-3 text-base-content/70">This permanently removes the CA certificate and private key from Sygnetra. This action cannot be undone. Associated server certificates are never deleted.</p>
+      <div class="modal-action">
+        <form method="dialog"><button class="btn btn-ghost">Cancel</button></form>
+        <form method="post" action="/cas/{{.CA.ID}}/delete"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-error">Delete permanently</button></form>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button aria-label="Close delete confirmation">close</button></form>
+  </dialog>
+</section>
+{{end}}
