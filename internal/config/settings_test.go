@@ -56,7 +56,7 @@ func TestLoadSettingsDefaultsAndPersists(t *testing.T) {
 }
 
 func TestSettingsThresholdValidation(t *testing.T) {
-	for _, s := range []Settings{{CAExpiryWarningDays: 90, CAExpiryCriticalDays: 0}, {CAExpiryWarningDays: 29, CAExpiryCriticalDays: 30}} {
+	for _, s := range []Settings{{CAExpiryWarningDays: 90, CAExpiryCriticalDays: 0}, {CAExpiryWarningDays: 0, CAExpiryCriticalDays: 1}, {CAExpiryWarningDays: -1, CAExpiryCriticalDays: 1}, {CAExpiryWarningDays: 3651, CAExpiryCriticalDays: 30}, {CAExpiryWarningDays: 90, CAExpiryCriticalDays: 3651}, {CAExpiryWarningDays: 29, CAExpiryCriticalDays: 30}} {
 		if s.Validate() == nil {
 			t.Fatalf("accepted invalid settings: %+v", s)
 		}

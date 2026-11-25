@@ -171,19 +171,25 @@ relevant verification.
 
 ## Phase 4 --- Administration
 
--   [ ] Implement application settings JSON model and persistence.
--   [ ] Implement configurable certificate expiry warning threshold.
--   [ ] Implement configurable critical expiry threshold.
--   [ ] Validate threshold relationships and values.
+-   [x] Implement application settings UI using the existing JSON model and persistence.
+-   [x] Validate expiry thresholds from 1 to 3650 days and require critical <= warning.
 -   [x] Implement default certificate-template persistence (completed in Phase 3); Phase 4 still adds its administration UI.
--   [ ] Add administration UI for these settings.
--   [ ] Ensure deployment configuration remains environment-based.
--   [ ] Do not add APP_NAME.
+-   [x] Add administration UI for settings and default template selection.
+-   [x] Review template management failure handling, last-template protection, and default consistency.
+-   [x] Define persistent user metadata and JSON filesystem storage.
+-   [x] Bootstrap one unbound Administrator from `BOOTSTRAP_ADMIN_EMAIL` when configured.
+-   [x] Implement user list, detail, pre-provision, role/status management, and deletion UI.
+-   [x] Define Administrator, Operator, and Read-only roles for user records.
+-   [x] Enforce case-insensitive email uniqueness and last enabled Administrator protection in the user service.
+-   [x] Preserve identity bindings when deleting bound users.
+-   [x] Ensure deployment configuration remains environment-based.
+-   [x] Do not add APP_NAME.
 -   [ ] Verify settings persist across container restarts.
--   [ ] Implement polished, consistent UI using the established
+-   [x] Add focused settings, template, user, bootstrap, and administrator-protection tests.
+-   [x] Implement polished, consistent UI using the established
       application design and DaisyUI components.
--   [ ] Implement appropriate loading, empty, success and error states.
--   [ ] Verify responsive layouts and primary user workflows.
+-   [x] Implement appropriate empty, success and error states.
+-   [x] Verify responsive layouts and primary user workflows.
 
 ## Phase 5 --- Authentication
 
@@ -210,23 +216,14 @@ relevant verification.
 
 ## Phase 6 --- Authorisation
 
--   [ ] Define persistent user metadata model.
--   [ ] Implement initial administrator bootstrap from
-    `BOOTSTRAP_ADMIN_EMAIL`.
--   [ ] Ensure bootstrap does not recreate or re-enable an established
-    administrator.
--   [ ] Implement pre-provisioning users by Workspace email.
--   [ ] Bind verified first-login identity using OIDC issuer and
-    subject.
+-   [ ] Bind verified first-login identity using OIDC issuer and subject to Phase 4 user records.
 -   [ ] Use issuer plus subject for all subsequent user identification.
 -   [ ] Fail closed on duplicate email, identity-binding conflict or
     invalid domain.
--   [ ] Implement enable/disable user controls.
--   [ ] Implement user deletion.
--   [ ] Implement Administrator, Operator and Read-only roles.
+-   [ ] Enforce Phase 4 user role and enabled status during authorization.
 -   [ ] Enforce permissions server-side for every protected operation.
 -   [ ] Protect private-key downloads and exports by role.
--   [ ] Prevent removal or disabling of the last enabled administrator.
+-   [x] Reuse Phase 4 service safeguards against removal or disabling of the last enabled administrator.
 -   [ ] Add focused identity-binding and RBAC tests.
 -   [ ] Implement polished, consistent UI using the established
       application design and DaisyUI components.

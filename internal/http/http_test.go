@@ -17,6 +17,7 @@ import (
 	"github.com/camguise/sygnetra/internal/config"
 	"github.com/camguise/sygnetra/internal/storage"
 	tpl "github.com/camguise/sygnetra/internal/template"
+	"github.com/camguise/sygnetra/internal/user"
 )
 
 func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
@@ -168,6 +169,64 @@ func TestTemplateDefaultCreateChangeAndDelete(t *testing.T) {
 	settings, err = config.LoadSettings(root)
 	if err != nil || settings.DefaultTemplateID != first[0].ID {
 		t.Fatalf("default recovery after delete: %+v %v", settings, err)
+	}
+}
+
+func TestAdministrationSettingsAndUserWorkflows(t *testing.T) {
+	root := t.TempDir()
+	if err := storage.Initialize(root); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), root, config.DefaultSettings())
+	get := httptest.NewRecorder()
+	h.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/administration", nil))
+	if get.Code != http.StatusOK || !strings.Contains(get.Body.String(), "Expiry warning threshold") || !strings.Contains(get.Body.String(), "Default certificate template") {
+		t.Fatalf("settings page status=%d", get.Code)
+	}
+	csrf := ""
+	for _, c := range get.Result().Cookies() {
+		if c.Name == "sygnetra_csrf" {
+			csrf = c.Value
+		}
+	}
+	post := func(path string, values url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "http://"+req.Host)
+		req.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	templates, err := tpl.NewStore(root).List()
+	if err != nil || len(templates) != 1 {
+		t.Fatalf("templates=%d err=%v", len(templates), err)
+	}
+	settings := post("/administration/settings", url.Values{"csrf_token": {csrf}, "warning_days": {"3650"}, "critical_days": {"365"}, "default_template_id": {templates[0].ID}})
+	if settings.Code != http.StatusSeeOther {
+		t.Fatalf("settings save status=%d body=%s", settings.Code, settings.Body.String())
+	}
+	loaded, err := config.LoadSettings(root)
+	if err != nil || loaded.CAExpiryWarningDays != 3650 || loaded.CAExpiryCriticalDays != 365 {
+		t.Fatalf("settings=(%+v, %v)", loaded, err)
+	}
+	invalid := post("/administration/settings", url.Values{"csrf_token": {csrf}, "warning_days": {"30"}, "critical_days": {"31"}, "default_template_id": {templates[0].ID}})
+	if invalid.Code != http.StatusBadRequest || !strings.Contains(invalid.Body.String(), "critical must not exceed warning") {
+		t.Fatalf("invalid settings response=%d body=%s", invalid.Code, invalid.Body.String())
+	}
+	created := post("/administration/users", url.Values{"csrf_token": {csrf}, "email": {"First.Last@Example.com"}, "role": {string(user.Operator)}})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("user create status=%d body=%s", created.Code, created.Body.String())
+	}
+	userID := strings.TrimPrefix(created.Header().Get("Location"), "/administration/users/")
+	detail := httptest.NewRecorder()
+	h.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/administration/users/"+userID, nil))
+	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), "Provisioned · not yet authenticated") {
+		t.Fatalf("user detail status=%d body=%s", detail.Code, detail.Body.String())
+	}
+	duplicate := post("/administration/users", url.Values{"csrf_token": {csrf}, "email": {"first.last@example.com"}, "role": {string(user.ReadOnly)}})
+	if duplicate.Code != http.StatusBadRequest || !strings.Contains(duplicate.Body.String(), "already exists") {
+		t.Fatalf("duplicate user response=%d body=%s", duplicate.Code, duplicate.Body.String())
 	}
 }
 

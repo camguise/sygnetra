@@ -19,8 +19,8 @@ type Settings struct {
 func DefaultSettings() Settings { return Settings{CAExpiryWarningDays: 90, CAExpiryCriticalDays: 30} }
 
 func (s Settings) Validate() error {
-	if s.CAExpiryCriticalDays <= 0 || s.CAExpiryWarningDays < s.CAExpiryCriticalDays {
-		return errors.New("CA expiry thresholds require critical > 0 and warning >= critical")
+	if s.CAExpiryCriticalDays < 1 || s.CAExpiryCriticalDays > 3650 || s.CAExpiryWarningDays < 1 || s.CAExpiryWarningDays > 3650 || s.CAExpiryWarningDays < s.CAExpiryCriticalDays {
+		return errors.New("CA expiry thresholds must be from 1 to 3650 days and critical must not exceed warning")
 	}
 	return nil
 }
@@ -52,6 +52,9 @@ func LoadSettings(root string) (Settings, error) {
 
 // SaveSettings updates known fields while preserving settings written by newer phases.
 func SaveSettings(root string, settings Settings) error {
+	if err := settings.Validate(); err != nil {
+		return err
+	}
 	path := filepath.Join(root, "config", "settings.json")
 	values := map[string]json.RawMessage{}
 	if err := storage.ReadJSON(path, &values); err != nil && !errors.Is(err, os.ErrNotExist) {

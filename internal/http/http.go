@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/camguise/sygnetra/internal/config"
 	"github.com/camguise/sygnetra/internal/identity"
 	tpl "github.com/camguise/sygnetra/internal/template"
+	"github.com/camguise/sygnetra/internal/user"
 	"github.com/camguise/sygnetra/web"
 	"software.sslmate.com/src/go-pkcs12"
 )
@@ -39,6 +41,9 @@ type page struct {
 	Certificates                                []certificate.Record
 	Certificate                                 *certificate.Record
 	Templates                                   []tpl.Metadata
+	Users                                       []user.Record
+	User                                        *user.Record
+	Roles                                       []user.Role
 	Template                                    *tpl.Metadata
 	TemplateID                                  string
 	EligibleCAs                                 []ca.Record
@@ -54,6 +59,7 @@ type application struct {
 	cas       *ca.Store
 	certs     *certificate.Store
 	tpls      *tpl.Store
+	users     *user.Store
 	settings  config.Settings
 	root      string
 }
@@ -63,7 +69,19 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	if err != nil {
 		panic(err)
 	}
-	a := &application{logger: logger, templates: t, cas: ca.NewStore(dataDir), certs: certificate.NewStore(dataDir), tpls: tpl.NewStore(dataDir), settings: settings, root: dataDir}
+	a := &application{logger: logger, templates: t, cas: ca.NewStore(dataDir), certs: certificate.NewStore(dataDir), tpls: tpl.NewStore(dataDir), users: user.NewStore(dataDir), settings: settings, root: dataDir}
+	if strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")) != "" {
+		_, created, bootstrapErr := a.users.Bootstrap(os.Getenv("BOOTSTRAP_ADMIN_EMAIL"))
+		if bootstrapErr != nil {
+			logger.Error("administrator bootstrap failed", "error", bootstrapErr)
+		} else if created {
+			logger.Info("bootstrap administrator created")
+		} else {
+			logger.Info("bootstrap administrator already established")
+		}
+	} else {
+		logger.Info("administrator bootstrap skipped", "reason", "BOOTSTRAP_ADMIN_EMAIL is not configured")
+	}
 	if err := a.certs.Recover(); err != nil {
 		panic(err)
 	}
@@ -107,12 +125,174 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	mux.HandleFunc("GET /templates/{id}", a.templateDetail)
 	mux.HandleFunc("POST /templates/{id}/duplicate", a.templateDuplicate)
 	mux.HandleFunc("POST /templates/{id}/delete", a.templateDelete)
-	mux.HandleFunc("GET /administration", a.page("Administration", "administration", "Administration settings will be managed here in a later phase."))
+	mux.HandleFunc("GET /administration", a.settingsPage)
+	mux.HandleFunc("POST /administration/settings", a.settingsSave)
+	mux.HandleFunc("GET /administration/users", a.userList)
+	mux.HandleFunc("GET /administration/users/new", a.userNew)
+	mux.HandleFunc("POST /administration/users", a.userCreate)
+	mux.HandleFunc("GET /administration/users/{id}", a.userDetail)
+	mux.HandleFunc("POST /administration/users/{id}/save", a.userSave)
+	mux.HandleFunc("POST /administration/users/{id}/delete", a.userDelete)
 	mux.HandleFunc("GET /certificates/{id}", a.certificateDetail)
 	return loggingMiddleware(logger, csrfMiddleware(logger, mux))
 }
 
 func (a *application) persistSettings() error { return config.SaveSettings(a.root, a.settings) }
+
+func (a *application) settingsPage(w http.ResponseWriter, r *http.Request) {
+	items, err := a.tpls.List()
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.render(w, page{Title: "Administration", Active: "administration", Templates: items, Settings: a.settings, CSRF: csrfToken(w, r)})
+}
+
+func (a *application) settingsSave(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		a.adminBadForm(w, r, err)
+		return
+	}
+	warning, err := strconv.Atoi(r.FormValue("warning_days"))
+	if err != nil {
+		a.adminBadForm(w, r, errors.New("warning threshold must be a whole number from 1 to 3650"))
+		return
+	}
+	critical, err := strconv.Atoi(r.FormValue("critical_days"))
+	if err != nil {
+		a.adminBadForm(w, r, errors.New("critical threshold must be a whole number from 1 to 3650"))
+		return
+	}
+	templateID := r.FormValue("default_template_id")
+	if !identity.Validate(templateID, identity.Template) {
+		a.adminBadForm(w, r, errors.New("select an existing default template"))
+		return
+	}
+	if _, err := a.tpls.Get(templateID); err != nil {
+		a.adminBadForm(w, r, errors.New("select an existing default template"))
+		return
+	}
+	next := a.settings
+	next.CAExpiryWarningDays, next.CAExpiryCriticalDays, next.DefaultTemplateID = warning, critical, templateID
+	if err := next.Validate(); err != nil {
+		a.adminBadForm(w, r, err)
+		return
+	}
+	if err := config.SaveSettings(a.root, next); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.settings = next
+	http.Redirect(w, r, "/administration", http.StatusSeeOther)
+}
+
+func (a *application) userList(w http.ResponseWriter, r *http.Request) {
+	items, err := a.users.List()
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.render(w, page{Title: "Users", Active: "administration", Users: items, CSRF: csrfToken(w, r)})
+}
+
+func (a *application) userNew(w http.ResponseWriter, r *http.Request) {
+	a.render(w, page{Title: "Provision user", Active: "administration", Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)})
+}
+
+func (a *application) userCreate(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		a.adminBadForm(w, r, err)
+		return
+	}
+	record, err := a.users.Create(r.FormValue("email"), user.Role(r.FormValue("role")))
+	if err != nil {
+		a.adminBadForm(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/administration/users/"+record.ID, http.StatusSeeOther)
+}
+
+func (a *application) userDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !identity.Validate(id, identity.User) {
+		http.NotFound(w, r)
+		return
+	}
+	record, err := a.users.Get(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	a.render(w, page{Title: "User details", Active: "administration", User: &record, Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)})
+}
+
+func (a *application) userSave(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		a.adminBadForm(w, r, err)
+		return
+	}
+	enabled := r.FormValue("enabled") == "true"
+	record, err := a.users.Update(r.PathValue("id"), r.FormValue("email"), user.Role(r.FormValue("role")), enabled, "")
+	if err != nil {
+		a.adminBadForm(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/administration/users/"+record.ID, http.StatusSeeOther)
+}
+
+func (a *application) userDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := a.users.Delete(id, ""); err != nil {
+		a.adminBadForm(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/administration/users", http.StatusSeeOther)
+}
+
+func (a *application) adminBadForm(w http.ResponseWriter, r *http.Request, err error) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusBadRequest)
+	p := page{Title: "Administration", Active: "administration", Error: err.Error(), CSRF: csrfToken(w, r), Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}}
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/administration/settings"):
+		p.Templates, _ = a.tpls.List()
+		p.Settings = a.settings
+		if v, e := strconv.Atoi(r.FormValue("warning_days")); e == nil {
+			p.Settings.CAExpiryWarningDays = v
+		}
+		if v, e := strconv.Atoi(r.FormValue("critical_days")); e == nil {
+			p.Settings.CAExpiryCriticalDays = v
+		}
+		if r.FormValue("default_template_id") != "" {
+			p.Settings.DefaultTemplateID = r.FormValue("default_template_id")
+		}
+		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+	case strings.HasSuffix(r.URL.Path, "/users"):
+		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+	case strings.HasSuffix(r.URL.Path, "/save"):
+		record, e := a.users.Get(r.PathValue("id"))
+		if e == nil {
+			p.User = &record
+			p.User.Email = r.FormValue("email")
+			p.User.Role = user.Role(r.FormValue("role"))
+			p.User.Enabled = r.FormValue("enabled") == "true"
+		}
+		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+	case strings.HasSuffix(r.URL.Path, "/delete"):
+		record, e := a.users.Get(r.PathValue("id"))
+		if e == nil {
+			p.User = &record
+			p.Title = "User details"
+		}
+		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+	default:
+		p.Title = "Provision user"
+		if r.FormValue("email") != "" {
+			p.User = &user.Record{Email: r.FormValue("email"), Role: user.Role(r.FormValue("role"))}
+		}
+		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+	}
+}
 
 func (a *application) ensureDefaultTemplate() error {
 	items, err := a.tpls.List()
@@ -162,11 +342,13 @@ func (a *application) templateDefault(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.settings.DefaultTemplateID = id
-	if err := a.persistSettings(); err != nil {
+	next := a.settings
+	next.DefaultTemplateID = id
+	if err := config.SaveSettings(a.root, next); err != nil {
 		a.fail(w, err)
 		return
 	}
+	a.settings = next
 	http.Redirect(w, r, "/templates/"+id, http.StatusSeeOther)
 }
 func (a *application) templateDetail(w http.ResponseWriter, r *http.Request) {
@@ -196,11 +378,13 @@ func (a *application) templateSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("make_default") == "true" || a.settings.DefaultTemplateID == "" {
-		a.settings.DefaultTemplateID = m.ID
-		if err = a.persistSettings(); err != nil {
+		next := a.settings
+		next.DefaultTemplateID = m.ID
+		if err = config.SaveSettings(a.root, next); err != nil {
 			a.fail(w, err)
 			return
 		}
+		a.settings = next
 	}
 	http.Redirect(w, r, "/templates/"+m.ID, http.StatusSeeOther)
 }
@@ -219,20 +403,28 @@ func (a *application) templateDelete(w http.ResponseWriter, r *http.Request) {
 		a.badForm(w, r, errors.New("the last certificate template cannot be deleted"))
 		return
 	}
-	if err := a.tpls.Delete(id); err != nil {
-		a.badForm(w, r, err)
-		return
-	}
 	if a.settings.DefaultTemplateID == id {
 		items, _ := a.tpls.List()
-		a.settings.DefaultTemplateID = ""
-		if len(items) > 0 {
-			a.settings.DefaultTemplateID = items[0].ID
+		if len(items) < 2 {
+			a.badForm(w, r, errors.New("the last certificate template cannot be deleted"))
+			return
 		}
-		if err := a.persistSettings(); err != nil {
+		next := a.settings
+		for _, item := range items {
+			if item.ID != id {
+				next.DefaultTemplateID = item.ID
+				break
+			}
+		}
+		if err := config.SaveSettings(a.root, next); err != nil {
 			a.fail(w, err)
 			return
 		}
+		a.settings = next
+	}
+	if err := a.tpls.Delete(id); err != nil {
+		a.badForm(w, r, err)
+		return
 	}
 	http.Redirect(w, r, "/templates", http.StatusSeeOther)
 }
