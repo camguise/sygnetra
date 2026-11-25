@@ -3,6 +3,7 @@
 @source "../../internal/http/templates";
 
 @layer utilities {
+  .dashboard-layout { display: flex; flex-direction: column; gap: 1.75rem; }
   .badge-soft {
     color: var(--badge-color, var(--color-base-content));
     border-color: transparent;

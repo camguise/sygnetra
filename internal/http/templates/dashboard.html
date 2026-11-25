@@ -1,0 +1,38 @@
+{{define "dashboard"}}
+<section class="dashboard-layout">
+  <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-3xl font-semibold tracking-tight">Dashboard</h1>
+      <p class="mt-2 text-base-content/70">A current view of your certificate infrastructure.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a class="btn btn-primary" href="/certificates/new">Issue certificate</a>
+      <a class="btn btn-outline" href="/cas/new">Add a CA</a>
+    </div>
+  </header>
+
+  {{if .Error}}<div role="alert" class="alert alert-error"><span>{{.Error}}</span></div>{{end}}
+
+  <section aria-label="Infrastructure summary" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <a href="/cas" class="card card-border bg-base-100 shadow-sm"><div class="card-body gap-1 p-5"><p class="text-sm text-base-content/60">Certificate authorities</p><p class="text-3xl font-semibold">{{len .CAs}}</p><p class="text-sm text-base-content/70">{{.Dashboard.CAAvailable}} ready to issue</p></div></a>
+    <a href="/certificates" class="card card-border bg-base-100 shadow-sm"><div class="card-body gap-1 p-5"><p class="text-sm text-base-content/60">Certificates</p><p class="text-3xl font-semibold">{{.Dashboard.CertificateCount}}</p><p class="text-sm text-base-content/70">Managed certificates</p></div></a>
+    <a href="/certificates?status=Active" class="card card-border bg-base-100 shadow-sm"><div class="card-body gap-1 p-5"><p class="text-sm text-base-content/60">Active certificates</p><p class="text-3xl font-semibold text-success">{{.Dashboard.ActiveCertificates}}</p><p class="text-sm text-base-content/70">Currently within validity</p></div></a>
+    <a href="/certificates" class="card card-border bg-base-100 shadow-sm"><div class="card-body gap-1 p-5"><p class="text-sm text-base-content/60">Needs attention</p><p class="text-3xl font-semibold {{if .Dashboard.NeedsAttention}}text-warning{{end}}">{{.Dashboard.NeedsAttention}}</p><p class="text-sm text-base-content/70">Expiring, expired or invalid</p></div></a>
+  </section>
+
+  <section class="card card-border bg-base-100 shadow-sm" aria-labelledby="recent-certificates-title">
+    <div class="card-body gap-4 p-5 sm:p-6">
+      <div class="flex items-center justify-between gap-3"><div><h2 id="recent-certificates-title" class="card-title">Recently added certificates</h2><p class="mt-1 text-sm text-base-content/60">Latest certificates by creation date.</p></div><a href="/certificates" class="link link-hover text-sm">View all</a></div>
+      {{if .Dashboard.RecentCertificates}}
+        <div class="overflow-x-auto"><table class="table"><thead><tr><th>Common name</th><th>Issuing CA</th><th>Status</th><th>Added</th></tr></thead><tbody>
+          {{range .Dashboard.RecentCertificates}}
+            <tr><td><a class="link link-hover font-medium" href="/certificates/{{.ID}}">{{.CommonName}}</a></td><td>{{.Issuer}}</td><td>{{if eq .Status "Active"}}<span class="badge badge-soft badge-success">Active</span>{{else if or (eq .Status "Expiring soon") (eq .Status "Critical expiry")}}<span class="badge badge-soft badge-warning">{{.Status}}</span>{{else if eq .Status "Expired"}}<span class="badge badge-soft badge-error">Expired</span>{{else}}<span class="badge badge-soft badge-error">Invalid</span>{{end}}</td><td><time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.Format "2 Jan 2006"}}</time></td></tr>
+          {{end}}
+        </tbody></table></div>
+      {{else}}
+        <div class="rounded-box border border-dashed border-base-300 p-6 text-center"><h3 class="font-medium">No certificates yet</h3><p class="mt-1 text-sm text-base-content/70">Issue a certificate from an eligible CA or import one you already manage.</p><div class="mt-4 flex justify-center gap-2"><a class="btn btn-primary btn-sm" href="/certificates/new">Issue certificate</a><a class="btn btn-outline btn-sm" href="/certificates/import">Import certificate</a></div></div>
+      {{end}}
+    </div>
+  </section>
+</section>
+{{end}}

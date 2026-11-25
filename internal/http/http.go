@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,12 @@ type page struct {
 	Query, CAFilter, StatusFilter               string
 	IsReissue                                   bool
 	ActionURL, ActionLabel                      string
+	Dashboard                                   *dashboardSummary
+}
+
+type dashboardSummary struct {
+	CAAvailable, CertificateCount, ActiveCertificates, ExpiringCertificates, ExpiredCertificates, InvalidCertificates, NeedsAttention int
+	RecentCertificates                                                                                                                []certificate.Record
 }
 
 type application struct {
@@ -96,7 +103,7 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	})
 	static, _ := fs.Sub(web.Assets, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
-	mux.HandleFunc("GET /", a.page("Dashboard", "dashboard", "Your certificate infrastructure at a glance."))
+	mux.HandleFunc("GET /", a.dashboard)
 	mux.HandleFunc("GET /cas", a.caList)
 	mux.HandleFunc("GET /cas/new", a.caNew)
 	mux.HandleFunc("POST /cas/create", a.caCreate)
@@ -906,6 +913,43 @@ func (a *application) page(title, active, content string) http.HandlerFunc {
 		}
 		a.render(w, page{Title: title, Active: active, Content: content, CSRF: csrfToken(w, r)})
 	}
+}
+func (a *application) dashboard(w http.ResponseWriter, r *http.Request) {
+	cas, err := a.caListRecords()
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	certificates, err := a.certs.List()
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	summary := &dashboardSummary{CertificateCount: len(certificates)}
+	for _, item := range cas {
+		if item.Eligible {
+			summary.CAAvailable++
+		}
+	}
+	for _, item := range certificates {
+		switch item.Status {
+		case "Active":
+			summary.ActiveCertificates++
+		case "Expiring soon", "Critical expiry":
+			summary.ExpiringCertificates++
+		case "Expired":
+			summary.ExpiredCertificates++
+		default:
+			summary.InvalidCertificates++
+		}
+	}
+	summary.NeedsAttention = summary.ExpiringCertificates + summary.ExpiredCertificates + summary.InvalidCertificates
+	sort.Slice(certificates, func(i, j int) bool { return certificates[i].CreatedAt.After(certificates[j].CreatedAt) })
+	if len(certificates) > 5 {
+		certificates = certificates[:5]
+	}
+	summary.RecentCertificates = certificates
+	a.render(w, page{Title: "Dashboard", Active: "dashboard", Dashboard: summary, CAs: cas, CSRF: csrfToken(w, r)})
 }
 func (a *application) caList(w http.ResponseWriter, r *http.Request) {
 	items, err := a.caListRecords()

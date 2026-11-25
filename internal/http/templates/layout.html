@@ -27,6 +27,8 @@
           {{if eq .Title "New certificate template"}}{{template "template-form" .}}{{else if eq .Title "Edit certificate template"}}{{template "template-form" .}}{{else if .Template}}{{template "template-detail" .}}{{else}}{{template "template-list" .}}{{end}}
         {{else if eq .Active "administration"}}
           {{if eq .Title "Users"}}{{template "user-list" .}}{{else if eq .Title "Provision user"}}{{template "user-form" .}}{{else if .User}}{{template "user-detail" .}}{{else}}{{template "settings-page" .}}{{end}}
+        {{else if eq .Active "dashboard"}}
+          {{template "dashboard" .}}
         {{else}}
           <div class="card bg-base-100 shadow-sm"><div class="card-body"><h1 class="card-title">{{.Title}}</h1>{{if .Error}}<div role="alert" class="alert alert-error">{{.Error}}</div>{{end}}<p>{{.Content}}</p>{{if .ActionURL}}<a class="btn btn-outline self-start" href="{{.ActionURL}}">{{.ActionLabel}}</a>{{end}}</div></div>
         {{end}}
