@@ -109,8 +109,7 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	mux.HandleFunc("POST /cas/create", a.caCreate)
 	mux.HandleFunc("POST /cas/import", a.caImport)
 	mux.HandleFunc("GET /cas/{id}/download", a.caDownload)
-	mux.HandleFunc("POST /cas/{id}/name", a.caName)
-	mux.HandleFunc("POST /cas/{id}/issuance", a.caIssuance)
+	mux.HandleFunc("POST /cas/{id}/manage", a.caManage)
 	mux.HandleFunc("POST /cas/{id}/delete", a.caDelete)
 	mux.HandleFunc("GET /cas/{id}", a.caDetail)
 	mux.HandleFunc("GET /certificates", a.certificateList)
@@ -1090,7 +1089,7 @@ func (a *application) caImport(w http.ResponseWriter, r *http.Request) {
 	a.logger.Info("CA imported", "ca_id", record.ID)
 	http.Redirect(w, r, "/cas/"+record.ID, http.StatusSeeOther)
 }
-func (a *application) caName(w http.ResponseWriter, r *http.Request) {
+func (a *application) caManage(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		a.badForm(w, r, err)
 		return
@@ -1101,25 +1100,13 @@ func (a *application) caName(w http.ResponseWriter, r *http.Request) {
 		a.badForm(w, r, errors.New("friendly name is required"))
 		return
 	}
-	if err := a.cas.Update(id, name, nil); err != nil {
-		a.badForm(w, r, err)
-		return
-	}
-	http.Redirect(w, r, "/cas/"+id, http.StatusSeeOther)
-}
-func (a *application) caIssuance(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		a.badForm(w, r, err)
-		return
-	}
 	value := r.FormValue("enabled")
 	if value != "true" && value != "false" {
 		a.badForm(w, r, errors.New("invalid issuance setting"))
 		return
 	}
 	enabled := value == "true"
-	id := r.PathValue("id")
-	if err := a.cas.Update(id, "", &enabled); err != nil {
+	if err := a.cas.Update(id, name, &enabled); err != nil {
 		a.badForm(w, r, err)
 		return
 	}

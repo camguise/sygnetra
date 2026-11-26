@@ -275,7 +275,7 @@ func TestCAManagementPagesAndActions(t *testing.T) {
 		t.Fatalf("download status=%d", down.Code)
 	}
 	withoutCSRF := httptest.NewRecorder()
-	noToken := httptest.NewRequest(http.MethodPost, "/cas/"+id+"/issuance", strings.NewReader("enabled=false"))
+	noToken := httptest.NewRequest(http.MethodPost, "/cas/"+id+"/manage", strings.NewReader("name=Example+root&enabled=false"))
 	noToken.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
 	noToken.Header.Set("Origin", "http://"+noToken.Host)
 	handler.ServeHTTP(withoutCSRF, noToken)
@@ -283,12 +283,27 @@ func TestCAManagementPagesAndActions(t *testing.T) {
 		t.Fatalf("state change without token status=%d", withoutCSRF.Code)
 	}
 	crossOrigin := httptest.NewRecorder()
-	badOrigin := httptest.NewRequest(http.MethodPost, "/cas/"+id+"/issuance", strings.NewReader("enabled=false"))
+	badOrigin := httptest.NewRequest(http.MethodPost, "/cas/"+id+"/manage", strings.NewReader("name=Example+root&enabled=false"))
 	badOrigin.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
 	badOrigin.Header.Set("Origin", "https://attacker.invalid")
 	handler.ServeHTTP(crossOrigin, badOrigin)
 	if crossOrigin.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin state change status=%d", crossOrigin.Code)
+	}
+	manageForm := url.Values{"csrf_token": {csrf}, "name": {"Updated root"}, "enabled": {"false"}}
+	manage := httptest.NewRequest(http.MethodPost, "/cas/"+id+"/manage", strings.NewReader(manageForm.Encode()))
+	manage.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	manage.Header.Set("Origin", "http://"+manage.Host)
+	manage.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
+	managed := httptest.NewRecorder()
+	handler.ServeHTTP(managed, manage)
+	if managed.Code != http.StatusSeeOther {
+		t.Fatalf("manage status=%d body=%s", managed.Code, managed.Body.String())
+	}
+	updated := httptest.NewRecorder()
+	handler.ServeHTTP(updated, httptest.NewRequest(http.MethodGet, "/cas/"+id, nil))
+	if !strings.Contains(updated.Body.String(), "Updated root") || !strings.Contains(updated.Body.String(), "Disabled") {
+		t.Fatalf("CA manage form did not save all fields: %s", updated.Body.String())
 	}
 }
 
