@@ -106,6 +106,9 @@ func (s *Store) Create(name string, material Material) (Record, error) {
 	if err := os.Rename(tmp, path); err != nil {
 		return Record{}, fmt.Errorf("commit CA storage: %w", err)
 	}
+	if err := storage.SyncDirectory(filepath.Join(s.root, "cas")); err != nil {
+		return Record{}, fmt.Errorf("sync CA collection: %w", err)
+	}
 	return s.Get(id)
 }
 
@@ -296,7 +299,7 @@ func (s *Store) Delete(id string) error {
 	if err := os.RemoveAll(path); err != nil {
 		return fmt.Errorf("delete CA files: %w", err)
 	}
-	return nil
+	return storage.SyncDirectory(filepath.Join(s.root, "cas"))
 }
 
 func writeFile(path string, data []byte, mode fs.FileMode) error {
@@ -316,14 +319,7 @@ func writeFile(path string, data []byte, mode fs.FileMode) error {
 }
 
 func safeRead(path string) ([]byte, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("storage file must be regular and not a symlink")
-	}
-	return os.ReadFile(path)
+	return storage.ReadRegularFile(path)
 }
 
 func ApplyStatus(r Record, warningDays, criticalDays int, now time.Time) Record {

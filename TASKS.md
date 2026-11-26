@@ -75,7 +75,7 @@ relevant verification.
 -   [x] Display Missing private key, Issuance disabled and Invalid as
     independent conditions; keep issuance eligibility separate and do
     not invent validity status when validity cannot be determined.
--   [ ] Display certificates associated with each CA (once certificate
+-   [x] Display certificates associated with each CA (once certificate
     records exist).
 -   [x] Implement CA public-certificate download.
 -   [x] Implement CA deletion blocked when associated certificates
@@ -167,7 +167,7 @@ relevant verification.
       application design and DaisyUI components.
 -   [x] Implement appropriate loading, empty, success and error states.
 -   [x] Verify primary workflows with focused HTTP integration tests.
--   [ ] Visually verify responsive layouts in a browser.
+-   [x] Visually verify responsive layouts in a browser.
 
 ## Phase 4 --- Administration
 
@@ -184,7 +184,7 @@ relevant verification.
 -   [x] Preserve identity bindings when deleting bound users.
 -   [x] Ensure deployment configuration remains environment-based.
 -   [x] Do not add APP_NAME.
--   [ ] Verify settings persist across container restarts.
+-   [x] Verify settings persist across container restarts.
 -   [x] Add focused settings, template, user, bootstrap, and administrator-protection tests.
 -   [x] Implement polished, consistent UI using the established
       application design and DaisyUI components.
@@ -232,25 +232,25 @@ relevant verification.
 
 ## Phase 7 --- Hardening
 
--   [ ] Review filesystem permissions and path handling.
--   [ ] Review atomic metadata and certificate/key replacement.
--   [ ] Review private-key and PKCS#12 password handling.
--   [ ] Review OIDC and session security.
--   [ ] Review CSRF and server-side permission enforcement.
--   [ ] Review trusted proxy and forwarded-header configuration.
--   [ ] Verify Docker networking does not expose the application port
+-   [x] Review filesystem permissions and path handling.
+-   [x] Review atomic metadata and certificate/key replacement.
+-   [x] Review private-key and PKCS#12 password handling.
+-   [x] Review OIDC and session security.
+-   [x] Review CSRF and server-side permission enforcement.
+-   [x] Review trusted proxy and forwarded-header configuration.
+-   [x] Verify Docker networking does not expose the application port
     directly.
--   [ ] Verify health endpoint reveals no sensitive data.
--   [ ] Run formatting, build, lint and relevant targeted tests.
--   [ ] Perform manual end-to-end checks of core CA and certificate
+-   [x] Verify health endpoint reveals no sensitive data.
+-   [x] Run formatting, build, lint and relevant targeted tests.
+-   [x] Perform manual end-to-end checks of core CA and certificate
     workflows.
--   [ ] Add concise deployment and operational instructions.
--   [ ] Review deferred features to ensure none were implemented
+-   [x] Add concise deployment and operational instructions.
+-   [x] Review deferred features to ensure none were implemented
     accidentally.
--   [ ] Implement polished, consistent UI using the established
+-   [x] Implement polished, consistent UI using the established
       application design and DaisyUI components.
--   [ ] Implement appropriate loading, empty, success and error states.
--   [ ] Verify responsive layouts and primary user workflows.
+-   [x] Implement appropriate loading, empty, success and error states.
+-   [x] Verify responsive layouts and primary user workflows.
 
 ## Deferred --- do not implement in the initial release
 

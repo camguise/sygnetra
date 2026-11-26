@@ -122,6 +122,9 @@ func (s *Store) Create(meta Metadata, material Material) (Record, error) {
 	if err = os.Rename(tmp, base); err != nil {
 		return Record{}, err
 	}
+	if err = storage.SyncDirectory(filepath.Join(s.root, "certificates")); err != nil {
+		return Record{}, fmt.Errorf("sync certificate collection: %w", err)
+	}
 	return s.Get(id)
 }
 func (s *Store) Get(id string) (Record, error) {
@@ -785,14 +788,7 @@ func write(p string, b []byte, m os.FileMode) error {
 	return f.Close()
 }
 func safeRead(p string) ([]byte, error) {
-	i, e := os.Lstat(p)
-	if e != nil {
-		return nil, e
-	}
-	if !i.Mode().IsRegular() || i.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("stored file must be regular")
-	}
-	return os.ReadFile(p)
+	return storage.ReadRegularFile(p)
 }
 func install(stage, dir, src, dst string) error {
 	s := filepath.Join(stage, src)
@@ -812,10 +808,5 @@ func install(stage, dir, src, dst string) error {
 	return syncDir(dir)
 }
 func syncDir(path string) error {
-	f, e := os.Open(path)
-	if e != nil {
-		return e
-	}
-	defer f.Close()
-	return f.Sync()
+	return storage.SyncDirectory(path)
 }

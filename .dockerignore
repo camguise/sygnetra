@@ -1,0 +1,9 @@
+.git
+.env
+/data
+/data_old
+**/node_modules
+*.key
+*.pem
+*.p12
+*.pfx

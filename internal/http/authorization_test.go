@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/camguise/sygnetra/internal/config"
 	"github.com/camguise/sygnetra/internal/user"
 	"github.com/coreos/go-oidc/v3/oidc"
 )
@@ -35,6 +36,21 @@ func TestBuiltInRoleAuthorization(t *testing.T) {
 			t.Errorf("allowed(%s,%s,%s)=%v; want %v", tc.role, tc.method, tc.path, got, tc.want)
 		}
 	}
+}
+
+func TestCSRFCookieSecureWhenHTTPSIsTerminatedByProxy(t *testing.T) {
+	app := &application{oidc: &oidcAuth{cfg: config.Config{OIDCRedirect: "https://sygnetra.example/auth/callback"}}}
+	recorder := httptest.NewRecorder()
+	app.csrfToken(recorder, httptest.NewRequest(http.MethodGet, "http://internal:8080/", nil))
+	for _, cookie := range recorder.Result().Cookies() {
+		if cookie.Name == "sygnetra_csrf" {
+			if !cookie.Secure {
+				t.Fatal("CSRF cookie is not Secure for an HTTPS deployment")
+			}
+			return
+		}
+	}
+	t.Fatal("CSRF cookie was not set")
 }
 
 func TestEmailMatchesConfiguredOIDCDomain(t *testing.T) {

@@ -197,7 +197,7 @@ func (a *application) settingsPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Administration", Active: "administration", Templates: items, Settings: a.settings, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Administration", Active: "administration", Templates: items, Settings: a.settings, CSRF: a.csrfToken(w, r)}, r)
 }
 
 func (a *application) settingsSave(w http.ResponseWriter, r *http.Request) {
@@ -244,11 +244,11 @@ func (a *application) userList(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Users", Active: "administration", Users: items, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Users", Active: "administration", Users: items, CSRF: a.csrfToken(w, r)}, r)
 }
 
 func (a *application) userNew(w http.ResponseWriter, r *http.Request) {
-	a.render(w, page{Title: "Provision user", Active: "administration", Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Provision user", Active: "administration", Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: a.csrfToken(w, r)}, r)
 }
 
 func (a *application) userCreate(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +275,7 @@ func (a *application) userDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, page{Title: "User details", Active: "administration", User: &record, Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "User details", Active: "administration", User: &record, Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: a.csrfToken(w, r)}, r)
 }
 
 func (a *application) userSave(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +304,7 @@ func (a *application) userDelete(w http.ResponseWriter, r *http.Request) {
 func (a *application) adminBadForm(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusBadRequest)
-	p := page{Title: "Administration", Active: "administration", Error: err.Error(), CSRF: csrfToken(w, r), Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}}
+	p := page{Title: "Administration", Active: "administration", Error: err.Error(), CSRF: a.csrfToken(w, r), Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}}
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/administration/settings"):
 		p.Templates, _ = a.tpls.List()
@@ -374,11 +374,11 @@ func (a *application) templateList(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Certificate templates", Active: "templates", Templates: items, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Certificate templates", Active: "templates", Templates: items, TemplateID: a.settings.DefaultTemplateID, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) templateNew(w http.ResponseWriter, r *http.Request) {
 	items, _ := a.tpls.List()
-	a.render(w, page{Title: "New certificate template", Active: "templates", Templates: items, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "New certificate template", Active: "templates", Templates: items, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) templateEdit(w http.ResponseWriter, r *http.Request) {
 	m, err := a.tpls.Get(r.PathValue("id"))
@@ -386,7 +386,7 @@ func (a *application) templateEdit(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, page{Title: "Edit certificate template", Active: "templates", Template: &m, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Edit certificate template", Active: "templates", Template: &m, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) templateDefault(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -414,7 +414,7 @@ func (a *application) templateDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, page{Title: m.Name, Active: "templates", Template: &m, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: m.Name, Active: "templates", Template: &m, TemplateID: a.settings.DefaultTemplateID, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) templateSave(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -504,7 +504,7 @@ func (a *application) certificateList(w http.ResponseWriter, r *http.Request) {
 		filtered = append(filtered, x)
 	}
 	cas, _ := a.caListRecords()
-	a.render(w, page{Title: "Certificates", Active: "certificates", Certificates: filtered, CAs: cas, Query: q, CAFilter: caID, StatusFilter: status, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Certificates", Active: "certificates", Certificates: filtered, CAs: cas, Query: q, CAFilter: caID, StatusFilter: status, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) certificateNew(w http.ResponseWriter, r *http.Request) {
 	a.renderIssueForm(w, r, nil)
@@ -541,7 +541,7 @@ func (a *application) renderIssueForm(w http.ResponseWriter, r *http.Request, ol
 	if old != nil {
 		title = "Reissue certificate"
 	}
-	a.render(w, page{Title: title, Active: "certificates", Templates: templates, TemplateID: templateID, Template: &defaultTemplate, EligibleCAs: eligible, Certificate: old, IsReissue: old != nil, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: title, Active: "certificates", Templates: templates, TemplateID: templateID, Template: &defaultTemplate, EligibleCAs: eligible, Certificate: old, IsReissue: old != nil, CSRF: a.csrfToken(w, r)}, r)
 }
 
 func (a *application) certificateValidity(w http.ResponseWriter, r *http.Request) {
@@ -662,7 +662,7 @@ func (a *application) certificateCreate(w http.ResponseWriter, r *http.Request) 
 
 func (a *application) certificateImportPage(w http.ResponseWriter, r *http.Request) {
 	cas, _ := a.caListRecords()
-	a.render(w, page{Title: "Import certificate", Active: "certificates", CAs: cas, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Import certificate", Active: "certificates", CAs: cas, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
@@ -774,7 +774,7 @@ func (a *application) certificateDetail(w http.ResponseWriter, r *http.Request) 
 	if title == "" {
 		title = "Unnamed certificate"
 	}
-	a.render(w, page{Title: title, Active: "certificates", Certificate: &item, CAs: []ca.Record{issuer}, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: title, Active: "certificates", Certificate: &item, CAs: []ca.Record{issuer}, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) certificateReissuePage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -956,7 +956,7 @@ func (a *application) page(title, active, content string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		a.render(w, page{Title: title, Active: active, Content: content, CSRF: csrfToken(w, r)}, r)
+		a.render(w, page{Title: title, Active: active, Content: content, CSRF: a.csrfToken(w, r)}, r)
 	}
 }
 func (a *application) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -994,7 +994,7 @@ func (a *application) dashboard(w http.ResponseWriter, r *http.Request) {
 		certificates = certificates[:5]
 	}
 	summary.RecentCertificates = certificates
-	a.render(w, page{Title: "Dashboard", Active: "dashboard", Dashboard: summary, CAs: cas, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Dashboard", Active: "dashboard", Dashboard: summary, CAs: cas, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) caList(w http.ResponseWriter, r *http.Request) {
 	items, err := a.caListRecords()
@@ -1002,7 +1002,7 @@ func (a *application) caList(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Certificate Authorities", Active: "cas", CAs: items, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Certificate Authorities", Active: "cas", CAs: items, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) caListRecords() ([]ca.Record, error) {
 	items, err := a.cas.List()
@@ -1016,7 +1016,7 @@ func (a *application) caListRecords() ([]ca.Record, error) {
 	return items, nil
 }
 func (a *application) caNew(w http.ResponseWriter, r *http.Request) {
-	a.render(w, page{Title: "Add Certificate Authority", Active: "cas", CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: "Add Certificate Authority", Active: "cas", CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) caDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -1041,7 +1041,7 @@ func (a *application) caDetail(w http.ResponseWriter, r *http.Request) {
 			associated = append(associated, cert)
 		}
 	}
-	a.render(w, page{Title: item.Name, Active: "cas", CA: &item, Certificates: associated, CSRF: csrfToken(w, r)}, r)
+	a.render(w, page{Title: item.Name, Active: "cas", CA: &item, Certificates: associated, CSRF: a.csrfToken(w, r)}, r)
 }
 func (a *application) caCreate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
@@ -1296,7 +1296,7 @@ func (a *application) badForm(w http.ResponseWriter, r *http.Request, err error)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	p := page{Title: title, Active: "cas", CAs: items, Error: err.Error(), CSRF: csrfToken(w, r)}
+	p := page{Title: title, Active: "cas", CAs: items, Error: err.Error(), CSRF: a.csrfToken(w, r)}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusBadRequest)
 	a.executeLayout(w, r, p)
@@ -1311,7 +1311,7 @@ func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-func csrfToken(w http.ResponseWriter, r *http.Request) string {
+func (a *application) csrfToken(w http.ResponseWriter, r *http.Request) string {
 	if p := principalFrom(r); p.User.ID != "" {
 		return p.CSRF
 	}
@@ -1323,7 +1323,12 @@ func csrfToken(w http.ResponseWriter, r *http.Request) string {
 		return ""
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw[:])
-	http.SetCookie(w, &http.Cookie{Name: "sygnetra_csrf", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})
+	secure := r.TLS != nil
+	if a.oidc != nil {
+		redirect, err := url.Parse(a.oidc.cfg.OIDCRedirect)
+		secure = secure || (err == nil && redirect.Scheme == "https")
+	}
+	http.SetCookie(w, &http.Cookie{Name: "sygnetra_csrf", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: secure})
 	return token
 }
 func csrfMiddleware(logger *slog.Logger, next http.Handler) http.Handler {

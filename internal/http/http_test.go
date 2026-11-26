@@ -67,6 +67,11 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 		t.Fatalf("issue status=%d body=%s", created.Code, created.Body.String())
 	}
 	id := strings.TrimPrefix(created.Header().Get("Location"), "/certificates/")
+	caDetail := httptest.NewRecorder()
+	h.ServeHTTP(caDetail, httptest.NewRequest(http.MethodGet, "/cas/"+issuer.ID, nil))
+	if caDetail.Code != http.StatusOK || !strings.Contains(caDetail.Body.String(), "app.test") {
+		t.Fatalf("CA detail did not show associated certificate: status=%d body=%s", caDetail.Code, caDetail.Body.String())
+	}
 	detail := httptest.NewRecorder()
 	h.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/certificates/"+id, nil))
 	if detail.Code != 200 || !strings.Contains(detail.Body.String(), "*.example.test") {
@@ -111,6 +116,19 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 	h.ServeHTTP(imported, req)
 	if imported.Code != http.StatusSeeOther {
 		t.Fatalf("PKCS#12 import status=%d body=%s", imported.Code, imported.Body.String())
+	}
+}
+
+func TestHealthEndpointReturnsMinimalResponse(t *testing.T) {
+	root := t.TempDir()
+	if err := storage.Initialize(root); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), root, config.DefaultSettings())
+	recorder := httptest.NewRecorder()
+	h.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if recorder.Code != http.StatusOK || recorder.Body.String() != "ok\n" {
+		t.Fatalf("health response status=%d body=%q", recorder.Code, recorder.Body.String())
 	}
 }
 

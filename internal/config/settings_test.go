@@ -55,6 +55,25 @@ func TestLoadSettingsDefaultsAndPersists(t *testing.T) {
 	}
 }
 
+func TestSettingsSurviveApplicationReload(t *testing.T) {
+	root := t.TempDir()
+	if err := storage.Initialize(root); err != nil {
+		t.Fatal(err)
+	}
+	want := Settings{CAExpiryWarningDays: 180, CAExpiryCriticalDays: 45, DefaultTemplateID: "tpl_aaaaaaaaaaaaaaaaaaaaaa"}
+	if err := SaveSettings(root, want); err != nil {
+		t.Fatal(err)
+	}
+	// A fresh load models a process/container restart using the same data mount.
+	got, err := LoadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("reloaded settings=%+v, want %+v", got, want)
+	}
+}
+
 func TestSettingsThresholdValidation(t *testing.T) {
 	for _, s := range []Settings{{CAExpiryWarningDays: 90, CAExpiryCriticalDays: 0}, {CAExpiryWarningDays: 0, CAExpiryCriticalDays: 1}, {CAExpiryWarningDays: -1, CAExpiryCriticalDays: 1}, {CAExpiryWarningDays: 3651, CAExpiryCriticalDays: 30}, {CAExpiryWarningDays: 90, CAExpiryCriticalDays: 3651}, {CAExpiryWarningDays: 29, CAExpiryCriticalDays: 30}} {
 		if s.Validate() == nil {

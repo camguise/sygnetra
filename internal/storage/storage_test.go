@@ -54,3 +54,37 @@ func TestWriteJSONAtomicallyAndRead(t *testing.T) {
 		t.Fatalf("metadata permissions = %o", info.Mode().Perm())
 	}
 }
+
+func TestReadJSONRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.json")
+	link := filepath.Join(dir, "metadata.json")
+	if err := os.WriteFile(target, []byte(`{"name":"outside"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	var got map[string]string
+	if err := ReadJSON(link, &got); err == nil {
+		t.Fatal("ReadJSON accepted a symlink")
+	}
+}
+
+func TestInitializeRejectsSymlinkRootBeforeCreatingChildren(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	link := filepath.Join(dir, "data")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := Initialize(link); err == nil {
+		t.Fatal("Initialize accepted a symlink root")
+	}
+	if _, err := os.Lstat(filepath.Join(target, "cas")); !os.IsNotExist(err) {
+		t.Fatalf("Initialize created child through symlink: %v", err)
+	}
+}
