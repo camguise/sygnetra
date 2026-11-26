@@ -10,13 +10,14 @@
   <script defer src="/static/certificates.js"></script>
 </head>
 <body class="min-h-screen bg-base-200 text-base-content">
+  {{if .AuthPage}}<main class="flex min-h-screen items-center justify-center p-5"><section class="card w-full max-w-md bg-base-100 shadow"><div class="card-body"><h1 class="card-title text-2xl">Sign in to Sygnetra</h1><p class="text-base-content/70">Use your provisioned organization account to continue.</p><a class="btn btn-primary mt-3" href="/auth/start">Continue with your identity provider</a></div></section></main>{{else}}
   <div class="drawer lg:drawer-open">
     <input id="navigation-drawer" type="checkbox" class="drawer-toggle">
     <div class="drawer-content flex min-h-screen flex-col">
       <header class="navbar bg-base-100 shadow-sm">
         <div class="flex-none lg:hidden"><label for="navigation-drawer" class="btn btn-square btn-ghost" aria-label="Open navigation">☰</label></div>
         <div class="flex-1"><span class="text-xl font-semibold">{{.Title}}</span></div>
-        <div class="badge badge-soft badge-warning">Development only</div>
+        {{if .Authenticated}}<form method="post" action="/auth/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm">Sign out</button></form>{{else}}<div class="badge badge-soft badge-warning">Development only</div>{{end}}
       </header>
       <main class="flex-1 p-5 sm:p-8"><div class="mx-auto w-full max-w-5xl">
         {{if eq .Active "cas"}}
@@ -43,12 +44,13 @@
           <li><a href="/" {{if eq .Active "dashboard"}}class="active"{{end}}>Dashboard</a></li>
           <li><a href="/cas" {{if eq .Active "cas"}}class="active"{{end}}>Certificate Authorities</a></li>
           <li><a href="/certificates" {{if eq .Active "certificates"}}class="active"{{end}}>Certificates</a></li>
-          <li><a href="/templates" {{if eq .Active "templates"}}class="active"{{end}}>Certificate templates</a></li>
-          <li><a href="/administration" {{if eq .Active "administration"}}class="active"{{end}}>Administration</a></li>
+          {{if ne .CurrentRole "Read-only"}}<li><a href="/templates" {{if eq .Active "templates"}}class="active"{{end}}>Certificate templates</a></li>{{end}}
+          {{if eq .CurrentRole "Administrator"}}<li><a href="/administration" {{if eq .Active "administration"}}class="active"{{end}}>Administration</a></li>{{end}}
         </ul>
       </aside>
     </div>
   </div>
+  {{end}}
 </body>
 </html>
 {{end}}

@@ -699,8 +699,7 @@ including:
 -   OIDC client ID.
 -   OIDC client secret.
 -   OIDC redirect URL.
--   Optional allowed Google Workspace domain
-    (`ALLOWED_WORKSPACE_DOMAIN`).
+-   Optional allowed OIDC email domain (`ALLOWED_OIDC_DOMAIN`).
 -   Initial administrator email for bootstrap.
 
 Use secure secret injection (for example, Docker secrets or equivalent)
@@ -728,9 +727,9 @@ Requirements:
 -   Signature, issuer, audience and time validation of ID tokens.
 -   Strict redirect URI validation.
 -   Verified email claim required for first-time binding.
--   If `ALLOWED_WORKSPACE_DOMAIN` is set and non-empty, restrict sign-in
+-   If `ALLOWED_OIDC_DOMAIN` is set and non-empty, restrict sign-in
     to verified email addresses in that domain. If it is unset or empty,
-    do not perform a Workspace-domain check. Verified email, successful
+    skip the email-domain check. Verified email, successful
     OIDC validation and pre-provisioned-user matching remain mandatory.
 -   No local passwords.
 -   Secure session management.
@@ -759,7 +758,7 @@ On first successful authentication:
 
 1.  Validate the OIDC response.
 2.  Require a verified email claim from the configured trusted issuer.
-3.  If `ALLOWED_WORKSPACE_DOMAIN` is configured, confirm the verified
+3.  If `ALLOWED_OIDC_DOMAIN` is configured, confirm the verified
     email belongs to that domain. If it is unset or empty, skip this
     domain check.
 4.  Find an enabled, provisioned user whose email matches.
@@ -785,8 +784,8 @@ Use `BOOTSTRAP_ADMIN_EMAIL` to create the initial administrator record.
     administrator has already been established.
 -   The record is initially unbound.
 -   The first successful, verified login matching the configured email
-    binds the OIDC issuer and subject. Apply the Workspace-domain check
-    only when `ALLOWED_WORKSPACE_DOMAIN` is configured and non-empty.
+    binds the OIDC issuer and subject. Apply the OIDC email-domain check
+    only when `ALLOWED_OIDC_DOMAIN` is configured and non-empty.
 -   Persist the bootstrap state and bound identity.
 -   Do not recreate, overwrite or re-enable the administrator on
     subsequent application restarts.
@@ -947,7 +946,7 @@ correctness-critical behaviour:
 -   Import validation and failure handling.
 -   OIDC identity binding.
 -   Optional Workspace-domain restriction when
-    `ALLOWED_WORKSPACE_DOMAIN` is configured and non-empty.
+    `ALLOWED_OIDC_DOMAIN` is configured and non-empty.
 -   RBAC enforcement and last-administrator protection.
 
 Defer broad end-to-end suites, extensive integration infrastructure and

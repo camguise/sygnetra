@@ -263,8 +263,8 @@ code added earlier must not make them difficult to integrate.
 -   Do not automatically create user accounts.
 -   Do not trust identity claims until the OIDC response is fully
     validated.
--   Enforce the Google Workspace domain restriction only when
-    `ALLOWED_WORKSPACE_DOMAIN` is set and non-empty. If unset or empty,
+-   Enforce the configured OIDC email-domain restriction only when
+    `ALLOWED_OIDC_DOMAIN` is set and non-empty. If unset or empty,
     skip the domain check entirely; still require a verified email
     claim, valid OIDC authentication and a pre-provisioned user.
 -   Never log OIDC tokens, client secrets or session identifiers.

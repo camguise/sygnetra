@@ -33,7 +33,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	server := &http.Server{Addr: cfg.ListenAddress, Handler: httpapp.NewHandler(logger, cfg.DataDir, settings), ReadHeaderTimeout: 5 * time.Second}
+	handler, err := httpapp.NewHandlerWithConfig(logger, cfg, settings)
+	if err != nil {
+		logger.Error("configure application", "error", err)
+		os.Exit(1)
+	}
+	server := &http.Server{Addr: cfg.ListenAddress, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
@@ -45,7 +50,7 @@ func main() {
 		}
 	}()
 
-	logger.Info("starting Sygnetra", "listen_address", cfg.ListenAddress, "data_dir", cfg.DataDir, "development_only", true)
+	logger.Info("starting Sygnetra", "listen_address", cfg.ListenAddress, "data_dir", cfg.DataDir, "development_only", cfg.OIDCClientID == "")
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Error("server failed", "error", err)
 		os.Exit(1)

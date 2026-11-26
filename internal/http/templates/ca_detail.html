@@ -48,7 +48,7 @@
     </div>
   </section>
 
-  <section class="card card-border bg-base-100 shadow-sm" aria-labelledby="manage-ca-heading">
+  {{if eq .CurrentRole "Administrator"}}<section class="card card-border bg-base-100 shadow-sm" aria-labelledby="manage-ca-heading">
     <div class="card-body p-4 sm:p-6">
       <div><h2 id="manage-ca-heading" class="card-title">Manage CA</h2><p class="mt-1 text-sm text-base-content/70">Update the label or change whether this CA may be selected for issuance.</p></div>
       <form method="post" action="/cas/{{.CA.ID}}/manage" class="space-y-5">
@@ -78,5 +78,6 @@
     </div>
     <form method="dialog" class="modal-backdrop"><button aria-label="Close delete confirmation">close</button></form>
   </dialog>
+  {{end}}
 </section>
 {{end}}

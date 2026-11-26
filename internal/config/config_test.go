@@ -16,8 +16,42 @@ func TestLoadDefaultsToLoopback(t *testing.T) {
 }
 
 func TestLoadRejectsNonLoopbackListenAddress(t *testing.T) {
+	clearOIDC(t)
 	t.Setenv("LISTEN_ADDRESS", "0.0.0.0:8080")
 	if _, err := Load(); err == nil {
 		t.Fatal("Load accepted a non-loopback address")
+	}
+}
+
+func clearOIDC(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"OIDC_ISSUER_URL", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL", "ALLOWED_OIDC_DOMAIN"} {
+		t.Setenv(key, "")
+	}
+}
+
+func TestLoadOIDCAllowsNonLoopbackAndNormalizesAllowedDomain(t *testing.T) {
+	clearOIDC(t)
+	t.Setenv("LISTEN_ADDRESS", "0.0.0.0:8080")
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("OIDC_ISSUER_URL", "https://accounts.google.com")
+	t.Setenv("OIDC_CLIENT_ID", "client-id")
+	t.Setenv("OIDC_CLIENT_SECRET", "secret")
+	t.Setenv("OIDC_REDIRECT_URL", "https://sygnetra.example/auth/callback")
+	t.Setenv("ALLOWED_OIDC_DOMAIN", "Example.COM")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.OIDCDomain != "example.com" {
+		t.Fatalf("domain = %q", cfg.OIDCDomain)
+	}
+}
+
+func TestLoadRejectsPartialOIDCConfiguration(t *testing.T) {
+	clearOIDC(t)
+	t.Setenv("OIDC_CLIENT_ID", "client-id")
+	if _, err := Load(); err == nil {
+		t.Fatal("accepted partial OIDC configuration")
 	}
 }

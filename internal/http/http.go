@@ -1,6 +1,7 @@
 package httpapp
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/x509"
@@ -52,6 +53,8 @@ type page struct {
 	Query, CAFilter, StatusFilter               string
 	IsReissue                                   bool
 	ActionURL, ActionLabel                      string
+	Authenticated, AuthPage                     bool
+	CurrentRole                                 user.Role
 	Dashboard                                   *dashboardSummary
 }
 
@@ -69,14 +72,37 @@ type application struct {
 	users     *user.Store
 	settings  config.Settings
 	root      string
+	oidc      *oidcAuth
 }
 
 func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) http.Handler {
+	return newHandler(logger, dataDir, settings, nil)
+}
+
+func NewHandlerWithConfig(logger *slog.Logger, cfg config.Config, settings config.Settings) (http.Handler, error) {
+	var oidc *oidcAuth
+	if cfg.OIDCClientID != "" {
+		var err error
+		oidc, err = newOIDCAuth(context.Background(), cfg, user.NewStore(cfg.DataDir), logger)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if oidc == nil {
+		host, _, _ := net.SplitHostPort(cfg.ListenAddress)
+		if !isLoopback(host) {
+			return nil, errors.New("authentication is required when listening beyond loopback")
+		}
+	}
+	return newHandler(logger, cfg.DataDir, settings, oidc), nil
+}
+
+func newHandler(logger *slog.Logger, dataDir string, settings config.Settings, oidc *oidcAuth) http.Handler {
 	t, err := template.ParseFS(templatesFS, "templates/*.html")
 	if err != nil {
 		panic(err)
 	}
-	a := &application{logger: logger, templates: t, cas: ca.NewStore(dataDir), certs: certificate.NewStore(dataDir), tpls: tpl.NewStore(dataDir), users: user.NewStore(dataDir), settings: settings, root: dataDir}
+	a := &application{logger: logger, templates: t, cas: ca.NewStore(dataDir), certs: certificate.NewStore(dataDir), tpls: tpl.NewStore(dataDir), users: user.NewStore(dataDir), settings: settings, root: dataDir, oidc: oidc}
 	if strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")) != "" {
 		_, created, bootstrapErr := a.users.Bootstrap(os.Getenv("BOOTSTRAP_ADMIN_EMAIL"))
 		if bootstrapErr != nil {
@@ -103,6 +129,18 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	})
 	static, _ := fs.Sub(web.Assets, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
+	if oidc != nil {
+		mux.HandleFunc("GET /auth/login", func(w http.ResponseWriter, r *http.Request) { a.render(w, page{Title: "Sign in", AuthPage: true}, r) })
+		mux.HandleFunc("GET /auth/start", oidc.login)
+		mux.HandleFunc("GET /auth/callback", func(w http.ResponseWriter, r *http.Request) { oidc.callback(w, r) })
+	}
+	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		if oidc != nil {
+			oidc.logout(w, r)
+		} else {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+		}
+	})
 	mux.HandleFunc("GET /", a.dashboard)
 	mux.HandleFunc("GET /cas", a.caList)
 	mux.HandleFunc("GET /cas/new", a.caNew)
@@ -140,7 +178,15 @@ func NewHandler(logger *slog.Logger, dataDir string, settings config.Settings) h
 	mux.HandleFunc("POST /administration/users/{id}/save", a.userSave)
 	mux.HandleFunc("POST /administration/users/{id}/delete", a.userDelete)
 	mux.HandleFunc("GET /certificates/{id}", a.certificateDetail)
-	return loggingMiddleware(logger, csrfMiddleware(logger, mux))
+	handler := loggingMiddleware(logger, csrfMiddleware(logger, mux))
+	if oidc != nil {
+		handler = oidc.middleware(handler)
+	}
+	return handler
+}
+
+func isLoopback(host string) bool {
+	return host == "localhost" || (net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback())
 }
 
 func (a *application) persistSettings() error { return config.SaveSettings(a.root, a.settings) }
@@ -151,7 +197,7 @@ func (a *application) settingsPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Administration", Active: "administration", Templates: items, Settings: a.settings, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Administration", Active: "administration", Templates: items, Settings: a.settings, CSRF: csrfToken(w, r)}, r)
 }
 
 func (a *application) settingsSave(w http.ResponseWriter, r *http.Request) {
@@ -198,11 +244,11 @@ func (a *application) userList(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Users", Active: "administration", Users: items, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Users", Active: "administration", Users: items, CSRF: csrfToken(w, r)}, r)
 }
 
 func (a *application) userNew(w http.ResponseWriter, r *http.Request) {
-	a.render(w, page{Title: "Provision user", Active: "administration", Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Provision user", Active: "administration", Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)}, r)
 }
 
 func (a *application) userCreate(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +275,7 @@ func (a *application) userDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, page{Title: "User details", Active: "administration", User: &record, Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "User details", Active: "administration", User: &record, Roles: []user.Role{user.Administrator, user.Operator, user.ReadOnly}, CSRF: csrfToken(w, r)}, r)
 }
 
 func (a *application) userSave(w http.ResponseWriter, r *http.Request) {
@@ -238,7 +284,7 @@ func (a *application) userSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	enabled := r.FormValue("enabled") == "true"
-	record, err := a.users.Update(r.PathValue("id"), r.FormValue("email"), user.Role(r.FormValue("role")), enabled, "")
+	record, err := a.users.Update(r.PathValue("id"), r.FormValue("email"), user.Role(r.FormValue("role")), enabled, principalFrom(r).User.ID)
 	if err != nil {
 		a.adminBadForm(w, r, err)
 		return
@@ -248,7 +294,7 @@ func (a *application) userSave(w http.ResponseWriter, r *http.Request) {
 
 func (a *application) userDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := a.users.Delete(id, ""); err != nil {
+	if err := a.users.Delete(id, principalFrom(r).User.ID); err != nil {
 		a.adminBadForm(w, r, err)
 		return
 	}
@@ -272,9 +318,9 @@ func (a *application) adminBadForm(w http.ResponseWriter, r *http.Request, err e
 		if r.FormValue("default_template_id") != "" {
 			p.Settings.DefaultTemplateID = r.FormValue("default_template_id")
 		}
-		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+		a.executeLayout(w, r, p)
 	case strings.HasSuffix(r.URL.Path, "/users"):
-		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+		a.executeLayout(w, r, p)
 	case strings.HasSuffix(r.URL.Path, "/save"):
 		record, e := a.users.Get(r.PathValue("id"))
 		if e == nil {
@@ -283,20 +329,20 @@ func (a *application) adminBadForm(w http.ResponseWriter, r *http.Request, err e
 			p.User.Role = user.Role(r.FormValue("role"))
 			p.User.Enabled = r.FormValue("enabled") == "true"
 		}
-		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+		a.executeLayout(w, r, p)
 	case strings.HasSuffix(r.URL.Path, "/delete"):
 		record, e := a.users.Get(r.PathValue("id"))
 		if e == nil {
 			p.User = &record
 			p.Title = "User details"
 		}
-		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+		a.executeLayout(w, r, p)
 	default:
 		p.Title = "Provision user"
 		if r.FormValue("email") != "" {
 			p.User = &user.Record{Email: r.FormValue("email"), Role: user.Role(r.FormValue("role"))}
 		}
-		_ = a.templates.ExecuteTemplate(w, "layout.html", p)
+		a.executeLayout(w, r, p)
 	}
 }
 
@@ -328,11 +374,11 @@ func (a *application) templateList(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Certificate templates", Active: "templates", Templates: items, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Certificate templates", Active: "templates", Templates: items, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) templateNew(w http.ResponseWriter, r *http.Request) {
 	items, _ := a.tpls.List()
-	a.render(w, page{Title: "New certificate template", Active: "templates", Templates: items, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "New certificate template", Active: "templates", Templates: items, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) templateEdit(w http.ResponseWriter, r *http.Request) {
 	m, err := a.tpls.Get(r.PathValue("id"))
@@ -340,7 +386,7 @@ func (a *application) templateEdit(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, page{Title: "Edit certificate template", Active: "templates", Template: &m, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Edit certificate template", Active: "templates", Template: &m, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) templateDefault(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -368,7 +414,7 @@ func (a *application) templateDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, page{Title: m.Name, Active: "templates", Template: &m, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: m.Name, Active: "templates", Template: &m, TemplateID: a.settings.DefaultTemplateID, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) templateSave(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -458,7 +504,7 @@ func (a *application) certificateList(w http.ResponseWriter, r *http.Request) {
 		filtered = append(filtered, x)
 	}
 	cas, _ := a.caListRecords()
-	a.render(w, page{Title: "Certificates", Active: "certificates", Certificates: filtered, CAs: cas, Query: q, CAFilter: caID, StatusFilter: status, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Certificates", Active: "certificates", Certificates: filtered, CAs: cas, Query: q, CAFilter: caID, StatusFilter: status, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) certificateNew(w http.ResponseWriter, r *http.Request) {
 	a.renderIssueForm(w, r, nil)
@@ -495,7 +541,7 @@ func (a *application) renderIssueForm(w http.ResponseWriter, r *http.Request, ol
 	if old != nil {
 		title = "Reissue certificate"
 	}
-	a.render(w, page{Title: title, Active: "certificates", Templates: templates, TemplateID: templateID, Template: &defaultTemplate, EligibleCAs: eligible, Certificate: old, IsReissue: old != nil, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: title, Active: "certificates", Templates: templates, TemplateID: templateID, Template: &defaultTemplate, EligibleCAs: eligible, Certificate: old, IsReissue: old != nil, CSRF: csrfToken(w, r)}, r)
 }
 
 func (a *application) certificateValidity(w http.ResponseWriter, r *http.Request) {
@@ -616,7 +662,7 @@ func (a *application) certificateCreate(w http.ResponseWriter, r *http.Request) 
 
 func (a *application) certificateImportPage(w http.ResponseWriter, r *http.Request) {
 	cas, _ := a.caListRecords()
-	a.render(w, page{Title: "Import certificate", Active: "certificates", CAs: cas, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Import certificate", Active: "certificates", CAs: cas, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 12<<20)
@@ -728,7 +774,7 @@ func (a *application) certificateDetail(w http.ResponseWriter, r *http.Request) 
 	if title == "" {
 		title = "Unnamed certificate"
 	}
-	a.render(w, page{Title: title, Active: "certificates", Certificate: &item, CAs: []ca.Record{issuer}, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: title, Active: "certificates", Certificate: &item, CAs: []ca.Record{issuer}, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) certificateReissuePage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -910,7 +956,7 @@ func (a *application) page(title, active, content string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		a.render(w, page{Title: title, Active: active, Content: content, CSRF: csrfToken(w, r)})
+		a.render(w, page{Title: title, Active: active, Content: content, CSRF: csrfToken(w, r)}, r)
 	}
 }
 func (a *application) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -948,7 +994,7 @@ func (a *application) dashboard(w http.ResponseWriter, r *http.Request) {
 		certificates = certificates[:5]
 	}
 	summary.RecentCertificates = certificates
-	a.render(w, page{Title: "Dashboard", Active: "dashboard", Dashboard: summary, CAs: cas, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Dashboard", Active: "dashboard", Dashboard: summary, CAs: cas, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) caList(w http.ResponseWriter, r *http.Request) {
 	items, err := a.caListRecords()
@@ -956,7 +1002,7 @@ func (a *application) caList(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, page{Title: "Certificate Authorities", Active: "cas", CAs: items, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Certificate Authorities", Active: "cas", CAs: items, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) caListRecords() ([]ca.Record, error) {
 	items, err := a.cas.List()
@@ -970,7 +1016,7 @@ func (a *application) caListRecords() ([]ca.Record, error) {
 	return items, nil
 }
 func (a *application) caNew(w http.ResponseWriter, r *http.Request) {
-	a.render(w, page{Title: "Add Certificate Authority", Active: "cas", CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: "Add Certificate Authority", Active: "cas", CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) caDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -995,7 +1041,7 @@ func (a *application) caDetail(w http.ResponseWriter, r *http.Request) {
 			associated = append(associated, cert)
 		}
 	}
-	a.render(w, page{Title: item.Name, Active: "cas", CA: &item, Certificates: associated, CSRF: csrfToken(w, r)})
+	a.render(w, page{Title: item.Name, Active: "cas", CA: &item, Certificates: associated, CSRF: csrfToken(w, r)}, r)
 }
 func (a *application) caCreate(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
@@ -1184,14 +1230,33 @@ func (a *application) detail(kind, prefix string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		a.render(w, page{Title: kind, Content: "No " + kind + " exists with this identifier."})
+		a.render(w, page{Title: kind, Content: "No " + kind + " exists with this identifier."}, r)
 	}
 }
-func (a *application) render(w http.ResponseWriter, p page) {
+func (a *application) render(w http.ResponseWriter, p page, r *http.Request) {
+	a.preparePage(&p, r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := a.templates.ExecuteTemplate(w, "layout.html", p); err != nil {
 		a.logger.Error("render page", "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
+}
+
+func (a *application) executeLayout(w http.ResponseWriter, r *http.Request, p page) {
+	a.preparePage(&p, r)
+	if err := a.templates.ExecuteTemplate(w, "layout.html", p); err != nil {
+		a.logger.Error("render page", "error", err)
+	}
+}
+
+func (a *application) preparePage(p *page, r *http.Request) {
+	identity := principalFrom(r)
+	p.Authenticated, p.CurrentRole = identity.User.ID != "", identity.User.Role
+	if p.CSRF == "" {
+		p.CSRF = identity.CSRF
+	}
+	if a.oidc == nil {
+		p.CurrentRole = user.Administrator
 	}
 }
 func (a *application) fail(w http.ResponseWriter, err error) {
@@ -1218,9 +1283,7 @@ func (a *application) badForm(w http.ResponseWriter, r *http.Request, err error)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
-		if e := a.templates.ExecuteTemplate(w, "layout.html", page{Title: "Certificate management", Error: err.Error(), Content: "The request could not be completed. Review the validation message and return to the form.", ActionURL: target, ActionLabel: label}); e != nil {
-			a.logger.Error("render rejected request", "error", e)
-		}
+		a.executeLayout(w, r, page{Title: "Certificate management", Error: err.Error(), Content: "The request could not be completed. Review the validation message and return to the form.", ActionURL: target, ActionLabel: label})
 		return
 	}
 	a.logger.Info("CA form rejected", "reason", err.Error())
@@ -1236,9 +1299,7 @@ func (a *application) badForm(w http.ResponseWriter, r *http.Request, err error)
 	p := page{Title: title, Active: "cas", CAs: items, Error: err.Error(), CSRF: csrfToken(w, r)}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusBadRequest)
-	if renderErr := a.templates.ExecuteTemplate(w, "layout.html", p); renderErr != nil {
-		a.logger.Error("render rejected CA form", "error", renderErr)
-	}
+	a.executeLayout(w, r, p)
 }
 func validResourceID(id, prefix string) bool {
 	return identity.Validate(id, identity.ResourceType(strings.TrimSuffix(prefix, "_")))
@@ -1251,6 +1312,9 @@ func loggingMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
 }
 
 func csrfToken(w http.ResponseWriter, r *http.Request) string {
+	if p := principalFrom(r); p.User.ID != "" {
+		return p.CSRF
+	}
 	if c, err := r.Cookie("sygnetra_csrf"); err == nil && len(c.Value) == 43 {
 		return c.Value
 	}
@@ -1276,16 +1340,20 @@ func csrfMiddleware(logger *slog.Logger, next http.Handler) http.Handler {
 				return
 			}
 		}
+		p := principalFrom(r)
 		cookie, err := r.Cookie("sygnetra_csrf")
-		if err != nil {
-			http.Error(w, "request rejected", http.StatusForbidden)
-			return
-		}
 		if err := r.ParseMultipartForm(12 << 20); err != nil && err != http.ErrNotMultipart {
 			http.Error(w, "request rejected", http.StatusBadRequest)
 			return
 		}
-		if subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(r.FormValue("csrf_token"))) != 1 {
+		expected := ""
+		if err == nil {
+			expected = cookie.Value
+		}
+		if p.User.ID != "" {
+			expected = p.CSRF
+		}
+		if expected == "" || subtle.ConstantTimeCompare([]byte(expected), []byte(r.FormValue("csrf_token"))) != 1 {
 			logger.Warn("CSRF validation failed", "path", r.URL.Path)
 			http.Error(w, "request rejected", http.StatusForbidden)
 			return

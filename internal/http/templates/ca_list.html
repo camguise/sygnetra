@@ -5,7 +5,7 @@
       <h1 class="mt-1 text-3xl font-semibold tracking-tight">Certificate Authorities</h1>
       <p class="mt-2 max-w-2xl text-base-content/70">Manage root CAs and control which ones are available for issuance.</p>
     </div>
-    <a class="btn btn-primary shrink-0" href="/cas/new">Add a CA</a>
+    {{if eq .CurrentRole "Administrator"}}<a class="btn btn-primary shrink-0" href="/cas/new">Add a CA</a>{{end}}
   </header>
 
   {{if .Error}}<div role="alert" class="alert alert-error"><span>{{.Error}}</span></div>{{end}}
@@ -42,7 +42,7 @@
         <div class="badge badge-soft badge-primary">Getting started</div>
         <h2 id="empty-cas-title" class="card-title text-xl">No CAs yet</h2>
         <p class="max-w-xl text-base-content/70">Create a new root CA for your environment or import one you already manage. Imported CAs can be inspected without a private key.</p>
-        <a class="btn btn-primary mt-2" href="/cas/new">Create or import a CA</a>
+        {{if eq $.CurrentRole "Administrator"}}<a class="btn btn-primary mt-2" href="/cas/new">Create or import a CA</a>{{end}}
       </div>
     </section>
   {{end}}

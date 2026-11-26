@@ -193,41 +193,41 @@ relevant verification.
 
 ## Phase 5 --- Authentication
 
--   [ ] Add OIDC configuration through environment variables only.
--   [ ] Configure Google Workspace as initial OIDC provider.
--   [ ] Add optional `ALLOWED_WORKSPACE_DOMAIN` restriction; skip the
+-   [x] Add OIDC configuration through environment variables only.
+-   [x] Configure Google Workspace as initial OIDC provider.
+-   [x] Add optional `ALLOWED_OIDC_DOMAIN` restriction; skip the
     domain check entirely when unset or empty.
--   [ ] Implement Authorization Code Flow with PKCE.
--   [ ] Validate state, nonce, issuer, audience, signature and token
+-   [x] Implement Authorization Code Flow with PKCE.
+-   [x] Validate state, nonce, issuer, audience, signature and token
     times.
--   [ ] Validate redirect URI.
--   [ ] Require verified email for initial account binding.
--   [ ] Implement secure session cookies and session expiry.
--   [ ] Implement login and logout.
--   [ ] Add CSRF protection for state-changing requests.
--   [ ] Remove development-only unauthenticated access for production
+-   [x] Validate redirect URI.
+-   [x] Require verified email for initial account binding.
+-   [x] Implement secure session cookies and session expiry.
+-   [x] Implement login and logout.
+-   [x] Add CSRF protection for state-changing requests.
+-   [x] Remove development-only unauthenticated access for production
     mode.
--   [ ] Ensure secrets and tokens are never logged.
--   [ ] Add focused OIDC validation tests.
--   [ ] Implement polished, consistent UI using the established
+-   [x] Ensure secrets and tokens are never logged.
+-   [x] Add focused OIDC configuration, token-claim and authorization validation tests.
+-   [x] Implement polished, consistent UI using the established
       application design and DaisyUI components.
--   [ ] Implement appropriate loading, empty, success and error states.
+-   [x] Implement appropriate loading, empty, success and error states.
 -   [ ] Verify responsive layouts and primary user workflows.
 
 ## Phase 6 --- Authorisation
 
--   [ ] Bind verified first-login identity using OIDC issuer and subject to Phase 4 user records.
--   [ ] Use issuer plus subject for all subsequent user identification.
--   [ ] Fail closed on duplicate email, identity-binding conflict or
+-   [x] Bind verified first-login identity using OIDC issuer and subject to Phase 4 user records.
+-   [x] Use issuer plus subject for all subsequent user identification.
+-   [x] Fail closed on duplicate email, identity-binding conflict or
     invalid domain.
--   [ ] Enforce Phase 4 user role and enabled status during authorization.
--   [ ] Enforce permissions server-side for every protected operation.
--   [ ] Protect private-key downloads and exports by role.
+-   [x] Enforce Phase 4 user role and enabled status during authorization.
+-   [x] Enforce permissions server-side for every protected operation.
+-   [x] Protect private-key downloads and exports by role.
 -   [x] Reuse Phase 4 service safeguards against removal or disabling of the last enabled administrator.
--   [ ] Add focused identity-binding and RBAC tests.
--   [ ] Implement polished, consistent UI using the established
+-   [x] Add focused identity-binding and RBAC tests.
+-   [x] Implement polished, consistent UI using the established
       application design and DaisyUI components.
--   [ ] Implement appropriate loading, empty, success and error states.
+-   [x] Implement appropriate loading, empty, success and error states.
 -   [ ] Verify responsive layouts and primary user workflows.
 
 ## Phase 7 --- Hardening

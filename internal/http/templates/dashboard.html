@@ -5,10 +5,10 @@
       <h1 class="text-3xl font-semibold tracking-tight">Dashboard</h1>
       <p class="mt-2 text-base-content/70">A current view of your certificate infrastructure.</p>
     </div>
-    <div class="flex flex-wrap gap-2">
+    {{if ne .CurrentRole "Read-only"}}<div class="flex flex-wrap gap-2">
       <a class="btn btn-primary" href="/certificates/new">Issue certificate</a>
-      <a class="btn btn-outline" href="/cas/new">Add a CA</a>
-    </div>
+      {{if eq .CurrentRole "Administrator"}}<a class="btn btn-outline" href="/cas/new">Add a CA</a>{{end}}
+    </div>{{end}}
   </header>
 
   {{if .Error}}<div role="alert" class="alert alert-error"><span>{{.Error}}</span></div>{{end}}
@@ -30,7 +30,7 @@
           {{end}}
         </tbody></table></div>
       {{else}}
-        <div class="rounded-box border border-dashed border-base-300 p-6 text-center"><h3 class="font-medium">No certificates yet</h3><p class="mt-1 text-sm text-base-content/70">Issue a certificate from an eligible CA or import one you already manage.</p><div class="mt-4 flex justify-center gap-2"><a class="btn btn-primary btn-sm" href="/certificates/new">Issue certificate</a><a class="btn btn-outline btn-sm" href="/certificates/import">Import certificate</a></div></div>
+        <div class="rounded-box border border-dashed border-base-300 p-6 text-center"><h3 class="font-medium">No certificates yet</h3><p class="mt-1 text-sm text-base-content/70">Issue a certificate from an eligible CA or import one you already manage.</p>{{if ne .CurrentRole "Read-only"}}<div class="mt-4 flex justify-center gap-2"><a class="btn btn-primary btn-sm" href="/certificates/new">Issue certificate</a><a class="btn btn-outline btn-sm" href="/certificates/import">Import certificate</a></div>{{end}}</div>
       {{end}}
     </div>
   </section>

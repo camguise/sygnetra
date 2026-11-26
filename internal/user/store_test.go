@@ -77,6 +77,54 @@ func TestBootstrapIsIdempotentAndDoesNotReplaceAdministrator(t *testing.T) {
 	}
 }
 
+func TestAuthenticateBindsVerifiedIdentityAndUsesIdentityAfterEmailChange(t *testing.T) {
+	s := testStore(t)
+	record, err := s.Create("first@example.com", Operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := s.Authenticate("https://issuer.example", "subject-1", "first@example.com")
+	if err != nil || bound.ID != record.ID || !bound.IdentityBound() {
+		t.Fatalf("first binding = %+v, %v", bound, err)
+	}
+	// A later login resolves the permanent identity; the email is only used
+	// during first binding and may have changed at the identity provider.
+	bound, err = s.Authenticate("https://issuer.example", "subject-1", "changed@example.com")
+	if err != nil || bound.ID != record.ID {
+		t.Fatalf("subsequent identity login = %+v, %v", bound, err)
+	}
+}
+
+func TestAuthenticateFailsClosedForConflictsAndDisabledUsers(t *testing.T) {
+	s := testStore(t)
+	first, err := s.Create("first@example.com", Operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.Create("second@example.com", ReadOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate("issuer", "sub", "first@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate("issuer", "sub", "second@example.com"); err != nil {
+		t.Fatal("bound identity must not be redirected by changed email:", err)
+	}
+	if _, err := s.Authenticate("other-issuer", "sub", "first@example.com"); err == nil {
+		t.Fatal("already-bound account accepted another identity")
+	}
+	if _, err := s.Update(second.ID, second.Email, second.Role, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate("issuer", "new-sub", "second@example.com"); err == nil {
+		t.Fatal("disabled account accepted first binding")
+	}
+	if first.ID == second.ID {
+		t.Fatal("test setup produced duplicate IDs")
+	}
+}
+
 func TestLastEnabledAdministratorProtection(t *testing.T) {
 	s := testStore(t)
 	admin, err := s.Create("admin@example.com", Administrator)

@@ -155,6 +155,66 @@ func (s *Store) Get(id string) (Record, error) {
 	return record, nil
 }
 
+// Authenticate resolves an established issuer/subject binding, or binds a
+// verified first-login email to exactly one enabled pre-provisioned account.
+func (s *Store) Authenticate(issuer, subject, verifiedEmail string) (Record, error) {
+	if issuer == "" || subject == "" || verifiedEmail == "" {
+		return Record{}, errors.New("validated identity claims are required")
+	}
+	email, err := normalizeEmail(verifiedEmail)
+	if err != nil {
+		return Record{}, errors.New("verified email claim is invalid")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	users, err := s.listLocked()
+	if err != nil {
+		return Record{}, err
+	}
+	var bound, matching *Record
+	for i := range users {
+		u := &users[i]
+		if u.Issuer == issuer && u.Subject == subject {
+			if bound != nil {
+				return Record{}, errors.New("identity is bound to multiple accounts")
+			}
+			bound = u
+		}
+		if strings.EqualFold(u.Email, email) && !u.Deleted {
+			if matching != nil {
+				return Record{}, errors.New("verified email matches multiple accounts")
+			}
+			matching = u
+		}
+	}
+	if bound != nil {
+		if !bound.Enabled || bound.Deleted {
+			return Record{}, errors.New("account is disabled")
+		}
+		return *bound, nil
+	}
+	if matching == nil || !matching.Enabled || matching.Deleted {
+		return Record{}, errors.New("account is not provisioned or enabled")
+	}
+	if matching.IdentityBound() {
+		return Record{}, errors.New("account is already bound to another identity")
+	}
+	for _, u := range users {
+		if u.IdentityBound() && u.Issuer == issuer && u.Subject == subject {
+			return Record{}, errors.New("identity is already bound to another account")
+		}
+	}
+	matching.Issuer, matching.Subject, matching.UpdatedAt = issuer, subject, time.Now().UTC()
+	path, err := s.path(matching.ID)
+	if err != nil {
+		return Record{}, err
+	}
+	if err := storage.WriteJSON(path, *matching); err != nil {
+		return Record{}, err
+	}
+	return *matching, nil
+}
+
 func (s *Store) Create(email string, role Role) (Record, error) {
 	return s.create(email, role, false)
 }
