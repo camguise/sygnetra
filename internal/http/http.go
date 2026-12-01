@@ -670,6 +670,13 @@ func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) 
 		a.badForm(w, r, errors.New("upload is too large or invalid"))
 		return
 	}
+	caID := r.FormValue("ca_id")
+	if caID == "" {
+		if p := principalFrom(r); p.User.ID != "" && p.User.Role != user.Administrator {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+	}
 	f, _, err := r.FormFile("certificate")
 	if err != nil {
 		a.badForm(w, r, errors.New("certificate or PKCS#12 file is required"))
@@ -697,7 +704,6 @@ func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) 
 		a.badForm(w, r, err)
 		return
 	}
-	caID := r.FormValue("ca_id")
 	if caID == "" {
 		caFile, _, e := r.FormFile("issuing_ca")
 		if e != nil {

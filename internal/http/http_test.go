@@ -2,6 +2,7 @@ package httpapp
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/pem"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/camguise/sygnetra/internal/ca"
+	"github.com/camguise/sygnetra/internal/certificate"
 	"github.com/camguise/sygnetra/internal/config"
 	"github.com/camguise/sygnetra/internal/storage"
 	tpl "github.com/camguise/sygnetra/internal/template"
@@ -116,6 +118,79 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 	h.ServeHTTP(imported, req)
 	if imported.Code != http.StatusSeeOther {
 		t.Fatalf("PKCS#12 import status=%d body=%s", imported.Code, imported.Body.String())
+	}
+}
+
+func TestOperatorCertificateImportUsesExistingCAButCannotCreateOne(t *testing.T) {
+	root := t.TempDir()
+	if err := storage.Initialize(root); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	caStore := ca.NewStore(root)
+	caMaterial, err := ca.Generate(ca.CreateInput{Name: "Issuer", CommonName: "issuer.test", Algorithm: "ecdsa", ValidityDays: 365}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer, err := caStore.Create("Issuer", caMaterial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signingKey, err := caStore.SigningKey(issuer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverMaterial, _, err := certificate.Issue(certificate.Input{CommonName: "service.test", Algorithm: "ecdsa", Curve: "P-256", ValidityDays: 30, DNSNames: []string{"service.test"}}, issuer.Certificate, signingKey, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := user.NewStore(root)
+	record, err := users.Create("operator@example.com", user.Operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err = users.Authenticate("issuer", "operator", record.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID, csrf := "operator-session", "operator-csrf"
+	key := sha256.Sum256([]byte(sessionID))
+	o := &oidcAuth{cfg: config.Config{OIDCRedirect: "https://sygnetra.example/auth/callback"}, users: users, logger: slog.New(slog.NewTextHandler(io.Discard, nil)), sessions: map[[32]byte]session{key: {User: record, CSRF: csrf, Expires: now.Add(time.Hour)}}}
+	h := newHandler(o.logger, root, config.DefaultSettings(), o)
+	post := func(withCA bool) *httptest.ResponseRecorder {
+		body := &bytes.Buffer{}
+		form := multipart.NewWriter(body)
+		_ = form.WriteField("csrf_token", csrf)
+		if !withCA {
+			_ = form.WriteField("ca_id", issuer.ID)
+		}
+		certFile, _ := form.CreateFormFile("certificate", "server.pem")
+		_, _ = certFile.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverMaterial.CertificateDER}))
+		keyFile, _ := form.CreateFormFile("private_key", "server-key.pem")
+		_, _ = keyFile.Write(serverMaterial.PrivateKeyPEM)
+		if withCA {
+			caFile, _ := form.CreateFormFile("issuing_ca", "issuer.pem")
+			_, _ = caFile.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caMaterial.CertificateDER}))
+		}
+		_ = form.Close()
+		r := httptest.NewRequest(http.MethodPost, "/certificates/import", body)
+		r.Header.Set("Content-Type", form.FormDataContentType())
+		r.Header.Set("Origin", "http://"+r.Host)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: sessionID})
+		r.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: "csrf-cookie"})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if got := post(false); got.Code != http.StatusSeeOther {
+		t.Fatalf("existing CA import status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := post(true); got.Code != http.StatusForbidden {
+		t.Fatalf("CA creation through certificate import status=%d body=%s", got.Code, got.Body.String())
+	}
+	items, err := caStore.List()
+	if err != nil || len(items) != 1 {
+		t.Fatalf("operator created a CA: count=%d err=%v", len(items), err)
 	}
 }
 
@@ -330,7 +405,20 @@ func TestCombinedPEMImportWorkflow(t *testing.T) {
 	if err := storage.Initialize(root); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), root, config.DefaultSettings())
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	users := user.NewStore(root)
+	admin, err := users.Create("admin@example.com", user.Administrator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err = users.Authenticate("issuer", "admin", admin.Email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID := "admin-session"
+	key := sha256.Sum256([]byte(sessionID))
+	o := &oidcAuth{cfg: config.Config{OIDCRedirect: "https://sygnetra.example/auth/callback"}, users: users, logger: logger, sessions: map[[32]byte]session{key: {User: admin, CSRF: "review-token", Expires: time.Now().Add(time.Hour)}}}
+	handler := newHandler(logger, root, config.DefaultSettings(), o)
 	material, err := ca.Generate(ca.CreateInput{Name: "source", CommonName: "import-ui.test", Algorithm: "ecdsa"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -360,6 +448,7 @@ func TestCombinedPEMImportWorkflow(t *testing.T) {
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	req.Header.Set("Origin", "http://"+req.Host)
 	req.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: "review-token"})
+	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: sessionID})
 	resp := httptest.NewRecorder()
 	handler.ServeHTTP(resp, req)
 	if resp.Code != http.StatusSeeOther {
@@ -367,7 +456,9 @@ func TestCombinedPEMImportWorkflow(t *testing.T) {
 	}
 	id := strings.TrimPrefix(resp.Header().Get("Location"), "/cas/")
 	detail := httptest.NewRecorder()
-	handler.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, "/cas/"+id, nil))
+	detailRequest := httptest.NewRequest(http.MethodGet, "/cas/"+id, nil)
+	detailRequest.AddCookie(&http.Cookie{Name: sessionCookie, Value: sessionID})
+	handler.ServeHTTP(detail, detailRequest)
 	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), "Imported from UI") || !strings.Contains(detail.Body.String(), "Eligible to issue") {
 		t.Fatalf("import detail status=%d body=%s", detail.Code, detail.Body.String())
 	}

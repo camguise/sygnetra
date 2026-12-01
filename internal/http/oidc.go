@@ -229,6 +229,12 @@ func (o *oidcAuth) middleware(next http.Handler) http.Handler {
 		}
 		p, ok := o.current(r)
 		if !ok {
+			if r.URL.Path == "/auth/logout" && r.Method == http.MethodPost {
+				// Let the logout handler clear stale cookies. The outer CSRF
+				// middleware still validates the request before it reaches it.
+				next.ServeHTTP(w, r)
+				return
+			}
 			if strings.HasPrefix(r.URL.Path, "/auth/") {
 				http.NotFound(w, r)
 				return
@@ -237,9 +243,11 @@ func (o *oidcAuth) middleware(next http.Handler) http.Handler {
 			return
 		}
 		r = withPrincipal(r, p)
-		if !allowed(r, p.User.Role) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
+		if r.URL.Path != "/auth/logout" || r.Method != http.MethodPost {
+			if !allowed(r, p.User.Role) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -303,6 +311,6 @@ func (o *oidcAuth) logout(w http.ResponseWriter, r *http.Request) {
 		delete(o.sessions, key)
 		o.mu.Unlock()
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: o.cfg.OIDCRedirect[:5] == "https", SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: strings.HasPrefix(o.cfg.OIDCRedirect, "https://"), SameSite: http.SameSiteLaxMode, MaxAge: -1})
 	http.Redirect(w, r, "/auth/login", http.StatusSeeOther)
 }
