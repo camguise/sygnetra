@@ -152,7 +152,7 @@ func TestEmailMatchesConfiguredOIDCDomain(t *testing.T) {
 
 func TestValidTokenClaimsRejectsIdentityAndTimeMismatches(t *testing.T) {
 	now := time.Now()
-	token := &oidc.IDToken{Issuer: "https://accounts.google.com", Audience: []string{"client"}, Nonce: "nonce", Expiry: now.Add(time.Minute), IssuedAt: now}
+	token := &oidc.IDToken{Issuer: "https://accounts.google.com", Subject: "subject", Audience: []string{"client"}, Nonce: "nonce", Expiry: now.Add(time.Minute), IssuedAt: now}
 	claims := oidcClaims{Nonce: "nonce", Email: "person@example.com", EmailVerified: true}
 	if !validTokenClaims(token, claims, "https://accounts.google.com", "client", "nonce", now) {
 		t.Fatal("valid claims were rejected")

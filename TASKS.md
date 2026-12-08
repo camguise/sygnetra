@@ -218,6 +218,8 @@ relevant verification.
     mode.
 -   [x] Ensure secrets and tokens are never logged.
 -   [x] Add focused OIDC configuration, token-claim and authorization validation tests.
+-   [x] Add full HTTP OIDC integration coverage with a test-only local provider for discovery, authorization, PKCE token exchange, JWKS signature verification, identity binding, and provider/token rejection cases.
+-   [x] Verify failed OIDC attempts do not bind users or establish sessions.
 -   [x] Implement polished, consistent UI using the established
       application design and DaisyUI components.
 -   [x] Implement appropriate loading, empty, success and error states.

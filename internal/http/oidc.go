@@ -161,7 +161,7 @@ func (o *oidcAuth) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 func validTokenClaims(token *oidc.IDToken, claims oidcClaims, issuer, audience, nonce string, now time.Time) bool {
-	return token != nil && token.Nonce == nonce && token.Issuer == issuer && contains(token.Audience, audience) && token.Expiry.After(now) && !token.IssuedAt.IsZero() && !token.IssuedAt.After(now.Add(time.Minute)) && claims.Nonce == nonce && claims.EmailVerified && claims.Email != ""
+	return token != nil && token.Subject != "" && token.Nonce == nonce && token.Issuer == issuer && contains(token.Audience, audience) && token.Expiry.After(now) && !token.IssuedAt.IsZero() && !token.IssuedAt.After(now.Add(time.Minute)) && claims.Nonce == nonce && claims.EmailVerified && claims.Email != ""
 }
 
 func emailMatchesDomain(email, domain string) bool {
