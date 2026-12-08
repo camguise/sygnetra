@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,6 +110,28 @@ func TestParseTraditionalRSAPrivateKey(t *testing.T) {
 	}
 	if !publicKeysMatch(&key.PublicKey, publicKey(parsed)) {
 		t.Fatal("traditional RSA key did not round trip")
+	}
+}
+
+func TestEncryptedPEMPrivateKeyHasClearUnsupportedError(t *testing.T) {
+	data := pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte("opaque")})
+	if _, err := ParsePrivateKey(data); err == nil || !strings.Contains(err.Error(), "encrypted PEM private keys are not supported") {
+		t.Fatalf("encrypted key error=%v", err)
+	}
+}
+
+func TestCAImportRejectsEmbeddedPrivateKeyAndAmbiguousPEM(t *testing.T) {
+	mat, err := Generate(CreateInput{Name: "root", CommonName: "root.test", Algorithm: "ecdsa", ValidityDays: 365}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: mat.CertificateDER})
+	combined := append(append([]byte{}, certPEM...), mat.PrivateKeyPEM...)
+	if _, err = ParseImport(combined, nil); err == nil || !strings.Contains(err.Error(), "separate private-key field") {
+		t.Fatalf("embedded CA key error=%v", err)
+	}
+	if _, err = ParseImport(append(certPEM, []byte("-----BEGIN UNKNOWN-----\nYWJj\n-----END UNKNOWN-----\n")...), nil); err == nil {
+		t.Fatal("unsupported PEM block was ignored")
 	}
 }
 

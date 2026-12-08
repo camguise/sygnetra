@@ -117,14 +117,17 @@ func ParseCertificate(data []byte) (*x509.Certificate, error) {
 			return nil, errors.New("PEM must contain a certificate")
 		}
 		for len(strings.TrimSpace(string(rest))) > 0 {
-			b, r := pem.Decode(rest)
+			b, _ := pem.Decode(rest)
 			if b == nil {
 				return nil, errors.New("invalid trailing PEM data")
 			}
 			if b.Type == "CERTIFICATE" {
 				return nil, errors.New("exactly one CA certificate is required")
 			}
-			rest = r
+			if b.Type == "PRIVATE KEY" || b.Type == "RSA PRIVATE KEY" || b.Type == "EC PRIVATE KEY" || b.Type == "ENCRYPTED PRIVATE KEY" {
+				return nil, errors.New("CA certificate upload contains a private key; upload it in the separate private-key field")
+			}
+			return nil, fmt.Errorf("unsupported PEM block %q in CA certificate upload", b.Type)
 		}
 		data = block.Bytes
 	}
@@ -183,11 +186,13 @@ func ParseCombinedPEM(data []byte) ([]byte, []byte, error) {
 				return nil, nil, errors.New("combined PEM contains multiple certificates")
 			}
 			cert = pem.EncodeToMemory(block)
-		case "PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY":
+		case "PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "ENCRYPTED PRIVATE KEY":
 			if key != nil {
 				return nil, nil, errors.New("combined PEM contains multiple private keys")
 			}
 			key = pem.EncodeToMemory(block)
+		default:
+			return nil, nil, fmt.Errorf("unsupported PEM block %q in combined CA import", block.Type)
 		}
 	}
 	if cert == nil {
@@ -204,6 +209,9 @@ func ParsePrivateKey(data []byte) (any, error) {
 	block, rest := pem.Decode(data)
 	if block == nil {
 		return nil, errors.New("private key must be PEM encoded")
+	}
+	if block.Type == "ENCRYPTED PRIVATE KEY" || x509.IsEncryptedPEMBlock(block) {
+		return nil, errors.New("encrypted PEM private keys are not supported; provide an unencrypted key")
 	}
 	if len(strings.TrimSpace(string(rest))) != 0 {
 		return nil, errors.New("private key PEM must contain exactly one key")

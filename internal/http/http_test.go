@@ -2,10 +2,16 @@ package httpapp
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"io"
 	"log/slog"
+	"math/big"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -89,6 +95,10 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 	if reissueGet.Code != 200 || !strings.Contains(reissueGet.Body.String(), "Reuse existing private key") {
 		t.Fatalf("reissue form status=%d body=%s", reissueGet.Code, reissueGet.Body.String())
 	}
+	keyBeforeReuse, err := certificate.NewStore(root).Bytes(id, "private.key")
+	if err != nil {
+		t.Fatal(err)
+	}
 	values.Set("reuse_key", "true")
 	reissued := post("/certificates/"+id+"/reissue", values)
 	if reissued.Code != http.StatusSeeOther {
@@ -96,6 +106,10 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 	}
 	if reissued.Header().Get("Location") != "/certificates/"+id {
 		t.Fatalf("reissue changed resource URL: %s", reissued.Header().Get("Location"))
+	}
+	keyAfterReuse, err := certificate.NewStore(root).Bytes(id, "private.key")
+	if err != nil || !bytes.Equal(keyBeforeReuse, keyAfterReuse) {
+		t.Fatalf("explicit key reuse did not preserve key: %v", err)
 	}
 	exportForm := url.Values{"csrf_token": {csrf}, "password": {"strong-test-password"}}
 	bundle := post("/certificates/"+id+"/download/p12", exportForm)
@@ -118,6 +132,115 @@ func TestIssueReissueAndPKCS12ImportExport(t *testing.T) {
 	h.ServeHTTP(imported, req)
 	if imported.Code != http.StatusSeeOther {
 		t.Fatalf("PKCS#12 import status=%d body=%s", imported.Code, imported.Body.String())
+	}
+}
+
+func TestInspectionOnlyCertificateBoundaries(t *testing.T) {
+	root := t.TempDir()
+	if err := storage.Initialize(root); err != nil {
+		t.Fatal(err)
+	}
+	caMat, err := ca.Generate(ca.CreateInput{Name: "Issuer", CommonName: "issuer.test", Algorithm: "ecdsa", ValidityDays: 365}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuer, err := ca.NewStore(root).Create("Issuer", caMat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	issuerKey, _ := ca.ParsePrivateKey(caMat.PrivateKeyPEM)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{SerialNumber: big.NewInt(now.UnixNano()), Subject: pkix.Name{CommonName: "inspection.test"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(24 * time.Hour), BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature}, issuer.Certificate, &key.PublicKey, issuerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	rec, err := certificate.NewStore(root).Create(certificate.Metadata{CAID: issuer.ID, CommonName: "inspection.test", Chain: [][]byte{issuer.Certificate.Raw}}, certificate.Material{CertificateDER: der, PrivateKeyPEM: keyPEM})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Suitable || len(rec.SuitabilityReasons) != 2 {
+		t.Fatalf("suitability=%v reasons=%v", rec.Suitable, rec.SuitabilityReasons)
+	}
+	h := NewHandler(slog.New(slog.NewTextHandler(io.Discard, nil)), root, config.DefaultSettings())
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	detail := get("/certificates/" + rec.ID)
+	if detail.Code != 200 || !strings.Contains(detail.Body.String(), "Inspection only") || !strings.Contains(detail.Body.String(), "serverAuth") {
+		t.Fatalf("detail status=%d body=%s", detail.Code, detail.Body.String())
+	}
+	list := get("/certificates")
+	if list.Code != 200 || !strings.Contains(list.Body.String(), "Inspection only") || !strings.Contains(list.Body.String(), "Subject Alternative Name") {
+		t.Fatalf("inspection certificate missing from list: status=%d body=%s", list.Code, list.Body.String())
+	}
+	for _, kind := range []string{"certificate", "chain"} {
+		w := get("/certificates/" + rec.ID + "/download/" + kind)
+		if w.Code != 200 {
+			t.Fatalf("public %s download status=%d", kind, w.Code)
+		}
+	}
+	for _, kind := range []string{"key", "combined"} {
+		w := get("/certificates/" + rec.ID + "/download/" + kind)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("inspection %s download status=%d", kind, w.Code)
+		}
+	}
+	page := get("/certificates/new")
+	var csrf string
+	for _, c := range page.Result().Cookies() {
+		if c.Name == "sygnetra_csrf" {
+			csrf = c.Value
+		}
+	}
+	form := url.Values{"csrf_token": {csrf}, "password": {"test-pass"}}
+	req := httptest.NewRequest(http.MethodPost, "/certificates/"+rec.ID+"/download/p12", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://"+req.Host)
+	req.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code == 200 {
+		t.Fatal("PKCS#12 export allowed for inspection-only certificate")
+	}
+	oldKey, err := certificate.NewStore(root).Bytes(rec.ID, "private.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	templates, err := tpl.NewStore(root).List()
+	if err != nil || len(templates) == 0 {
+		t.Fatalf("default template missing: %v", err)
+	}
+	reissueValues := url.Values{"csrf_token": {csrf}, "template_id": {templates[0].ID}, "ca_id": {issuer.ID}, "common_name": {"inspection.test"}, "algorithm": {"ecdsa"}, "curve": {"P-256"}, "validity_days": {"30"}, "dns_name": {"inspection.test"}}
+	reissueReq := httptest.NewRequest(http.MethodPost, "/certificates/"+rec.ID+"/reissue", strings.NewReader(reissueValues.Encode()))
+	reissueReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reissueReq.Header.Set("Origin", "http://"+reissueReq.Host)
+	reissueReq.AddCookie(&http.Cookie{Name: "sygnetra_csrf", Value: csrf})
+	reissueResp := httptest.NewRecorder()
+	h.ServeHTTP(reissueResp, reissueReq)
+	if reissueResp.Code != http.StatusSeeOther {
+		t.Fatalf("inspection certificate reissue status=%d body=%s", reissueResp.Code, reissueResp.Body.String())
+	}
+	updated, err := certificate.NewStore(root).Get(rec.ID)
+	if err != nil || !updated.Suitable {
+		t.Fatalf("reissued certificate unsuitable: suitable=%v reasons=%v err=%v", updated.Suitable, updated.SuitabilityReasons, err)
+	}
+	newKey, err := certificate.NewStore(root).Bytes(rec.ID, "private.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(oldKey, newKey) {
+		t.Fatal("reissue reused the existing key without an explicit request")
 	}
 }
 

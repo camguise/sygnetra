@@ -130,6 +130,13 @@ relevant verification.
     an unrelated CA.
 -   [x] Preserve available issuer/chain information without implementing
     intermediate CA management.
+-   [x] Distinguish valid but inspection-only imports from certificates
+    suitable for server TLS based on SAN and explicit serverAuth EKU.
+-   [x] Reject ambiguous certificate/key uploads and validate imported
+    certificate chains and selected CA issuer identity/signature.
+-   [x] Restrict private-key, combined PEM and PKCS#12 downloads for
+    inspection-only certificates while retaining public certificate and
+    chain downloads.
 -   [x] Allow expired certificates to be imported for inspection, with
     clear status.
 
@@ -149,6 +156,8 @@ relevant verification.
 -   [x] Do not retain historical versions.
 -   [x] Test failed reissue paths to ensure existing certificate/key
     remain consistent.
+-   [x] Validate issuer association and certificate/key consistency during
+    interrupted replacement recovery, including keyless replacements.
 
 ### Export, delete and search
 

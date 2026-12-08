@@ -45,12 +45,14 @@ type Metadata struct {
 }
 type Record struct {
 	Metadata
-	Certificate   *x509.Certificate `json:"-"`
-	HasPrivateKey bool
-	Status        string
-	KeyAlgorithm  string
-	KeyParameters string
-	Invalid       bool
+	Certificate        *x509.Certificate `json:"-"`
+	HasPrivateKey      bool
+	Status             string
+	KeyAlgorithm       string
+	KeyParameters      string
+	Invalid            bool
+	Suitable           bool
+	SuitabilityReasons []string
 }
 type Input struct {
 	TemplateID, CAID, CommonName, Organization, OrganizationalUnit, Country, Province, Locality, Algorithm string
@@ -74,7 +76,13 @@ func (s *Store) Create(meta Metadata, material Material) (Record, error) {
 	if err != nil {
 		return Record{}, errors.New("invalid certificate")
 	}
+	if cert.IsCA {
+		return Record{}, errors.New("CA certificates cannot be stored as server certificates")
+	}
 	if err = validateMetadata(meta, cert); err != nil {
+		return Record{}, err
+	}
+	if err = validateIssuerAssociation(s.root, meta.CAID, cert); err != nil {
 		return Record{}, err
 	}
 	if len(material.PrivateKeyPEM) > 0 {
@@ -167,6 +175,7 @@ func (s *Store) get(id string) (Record, error) {
 		return Record{}, e
 	}
 	r := Record{Metadata: m, Certificate: c, HasPrivateKey: has, Status: status(c, time.Now())}
+	r.Suitable, r.SuitabilityReasons = Suitability(c)
 	if c.Subject.CommonName != m.CommonName {
 		r.Invalid = true
 		r.Status = "Invalid"
@@ -269,7 +278,16 @@ func (s *Store) replace(id string, meta Metadata, m Material) error {
 	if e != nil {
 		return e
 	}
+	if cert.IsCA {
+		return errors.New("CA certificates cannot replace server certificates")
+	}
+	if suitable, _ := Suitability(cert); !suitable {
+		return errors.New("replacement must be suitable for server TLS use, including a DNS or IP SAN and explicit serverAuth EKU")
+	}
 	if e = validateMetadata(meta, cert); e != nil {
+		return e
+	}
+	if e = validateIssuerAssociation(s.root, meta.CAID, cert); e != nil {
 		return e
 	}
 	if len(m.PrivateKeyPEM) > 0 {
@@ -329,7 +347,7 @@ func (s *Store) replace(id string, meta Metadata, m Material) error {
 	if e = syncDir(p); e != nil {
 		return e
 	}
-	if e = validateInstalled(p, id, len(m.PrivateKeyPEM) > 0); e != nil {
+	if e = validateInstalled(s.root, p, id, len(m.PrivateKeyPEM) > 0); e != nil {
 		return e
 	}
 	if e = os.RemoveAll(stage); e != nil {
@@ -413,7 +431,7 @@ func (s *Store) Recover() error {
 		if e = syncDir(p); e != nil {
 			return e
 		}
-		if e = validateInstalled(p, ent.Name(), marker.HasKey); e != nil {
+		if e = validateInstalled(s.root, p, ent.Name(), marker.HasKey); e != nil {
 			return fmt.Errorf("certificate recovery could not validate committed files: %w", e)
 		}
 		if e = os.RemoveAll(stage); e != nil {
@@ -426,7 +444,7 @@ func (s *Store) Recover() error {
 	return nil
 }
 
-func validateInstalled(dir, id string, hasKey bool) error {
+func validateInstalled(root, dir, id string, hasKey bool) error {
 	var m Metadata
 	if err := storage.ReadJSON(filepath.Join(dir, "metadata.json"), &m); err != nil {
 		return err
@@ -449,6 +467,12 @@ func validateInstalled(dir, id string, hasKey bool) error {
 	if err = validateMetadata(m, cert); err != nil {
 		return err
 	}
+	if err = validateIssuerAssociation(root, m.CAID, cert); err != nil {
+		return err
+	}
+	if suitable, _ := Suitability(cert); !suitable {
+		return errors.New("recovered replacement is not suitable for server TLS use")
+	}
 	keyPath := filepath.Join(dir, "private.key")
 	if !hasKey {
 		if _, err = os.Lstat(keyPath); err == nil {
@@ -467,6 +491,14 @@ func validateInstalled(dir, id string, hasKey bool) error {
 		return errors.New("recovered certificate and private key do not match")
 	}
 	return nil
+}
+
+func validateIssuerAssociation(root, caID string, cert *x509.Certificate) error {
+	rec, err := ca.NewStore(root).Get(caID)
+	if err != nil || rec.Certificate == nil {
+		return errors.New("associated issuing CA is unavailable")
+	}
+	return VerifyIssuer(cert, rec.Certificate)
 }
 
 func validateMetadata(meta Metadata, cert *x509.Certificate) error {
@@ -513,7 +545,7 @@ func IssueWithKey(in Input, issuer *x509.Certificate, signingKey, existingKey an
 		return Material{}, time.Time{}, e
 	}
 	if len(dns)+len(ips) == 0 {
-		return Material{}, time.Time{}, errors.New("at least one DNS or IP SAN is required")
+		return Material{}, time.Time{}, errors.New("server certificates require at least one DNS or IP Subject Alternative Name (SAN)")
 	}
 	var priv any
 	if existingKey != nil {
@@ -594,62 +626,82 @@ func ParseImport(data, keyData []byte, password string) (Material, *x509.Certifi
 	var chain []*x509.Certificate
 	trim := strings.TrimSpace(string(data))
 	if strings.HasPrefix(trim, "-----BEGIN") {
+		var certs []*x509.Certificate
 		for len(strings.TrimSpace(trim)) > 0 {
 			b, rest := pem.Decode([]byte(trim))
 			if b == nil {
-				return Material{}, nil, nil, errors.New("invalid certificate PEM")
+				return Material{}, nil, nil, errors.New("invalid certificate PEM or trailing data")
 			}
 			trim = string(rest)
-			if b.Type == "CERTIFICATE" {
+			switch b.Type {
+			case "CERTIFICATE":
 				c, e := x509.ParseCertificate(b.Bytes)
 				if e != nil {
-					return Material{}, nil, nil, e
+					return Material{}, nil, nil, errors.New("invalid certificate in PEM upload")
 				}
-				if cert == nil {
-					cert = c
-				} else {
-					chain = append(chain, c)
-				}
+				certs = append(certs, c)
+			case "PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "ENCRYPTED PRIVATE KEY":
+				return Material{}, nil, nil, errors.New("certificate upload contains a private key; upload it in the separate private-key field")
+			default:
+				return Material{}, nil, nil, fmt.Errorf("unsupported PEM block %q in certificate upload", b.Type)
 			}
 		}
-	}
-	if cert == nil && len(password) > 0 || cert == nil && strings.HasSuffix(strings.ToLower(string(data)), ".p12") {
-		_ = password
+		if len(certs) == 0 {
+			return Material{}, nil, nil, errors.New("certificate PEM contains no certificate")
+		}
+		leaves := make([]*x509.Certificate, 0, len(certs))
+		for _, c := range certs {
+			issuesAnother := false
+			for _, candidate := range certs {
+				if c != candidate && VerifyIssuer(candidate, c) == nil {
+					issuesAnother = true
+					break
+				}
+			}
+			if !issuesAnother {
+				leaves = append(leaves, c)
+			}
+		}
+		if len(leaves) != 1 {
+			return Material{}, nil, nil, errors.New("certificate PEM must contain exactly one unambiguous leaf certificate")
+		}
+		cert = leaves[0]
+		for _, c := range certs {
+			if c != cert {
+				chain = append(chain, c)
+			}
+		}
+	} else if !bytesHasPEMPrefix(data) {
+		if len(data) == 0 {
+			return Material{}, nil, nil, errors.New("certificate upload is empty")
+		}
+		if k, c, cs, e := pkcs12.DecodeChain(data, password); e == nil {
+			cert, chain = c, cs
+			if len(keyData) == 0 {
+				der, me := x509.MarshalPKCS8PrivateKey(k)
+				if me != nil {
+					return Material{}, nil, nil, errors.New("could not read private key from PKCS#12 bundle")
+				}
+				keyData = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+			}
+		} else if cert, e = x509.ParseCertificate(data); e != nil {
+			if len(password) > 0 {
+				return Material{}, nil, nil, errors.New("file is not a valid DER certificate or PKCS#12 bundle; if it is a bundle, check its password")
+			}
+			return Material{}, nil, nil, errors.New("file is not a valid DER certificate or supported PKCS#12 bundle")
+		}
 	}
 	if cert == nil {
-		if k, c, cs, e := pkcs12.DecodeChain(data, password); e == nil {
-			cert = c
-			chain = cs
-			if len(keyData) == 0 {
-				keyData, e = x509.MarshalPKCS8PrivateKey(k)
-				if e != nil {
-					return Material{}, nil, nil, e
-				}
-				keyData = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyData})
-			}
-		} else {
-			cert, e = x509.ParseCertificate(data)
-			if e != nil {
-				return Material{}, nil, nil, errors.New("file is not a supported certificate or PKCS#12 bundle")
-			}
-		}
+		return Material{}, nil, nil, errors.New("certificate upload is invalid")
+	}
+	if err := validateImportedChain(cert, chain); err != nil {
+		return Material{}, nil, nil, err
 	}
 	if cert.IsCA {
 		return Material{}, nil, nil, errors.New("imported certificate must be a server certificate")
 	}
 	if !cert.NotAfter.After(cert.NotBefore) {
 		return Material{}, nil, nil, errors.New("certificate has invalid validity dates")
-	}
-	if len(cert.ExtKeyUsage) > 0 {
-		server := false
-		for _, usage := range cert.ExtKeyUsage {
-			if usage == x509.ExtKeyUsageServerAuth || usage == x509.ExtKeyUsageAny {
-				server = true
-			}
-		}
-		if !server {
-			return Material{}, nil, nil, errors.New("certificate is not valid for TLS server authentication")
-		}
 	}
 	switch k := cert.PublicKey.(type) {
 	case *rsa.PublicKey:
@@ -678,8 +730,80 @@ func ParseImport(data, keyData []byte, password string) (Material, *x509.Certifi
 	}
 	return Material{cert.Raw, keyData}, cert, chainDER, nil
 }
+
+func validateImportedChain(cert *x509.Certificate, chain []*x509.Certificate) error {
+	remaining := append([]*x509.Certificate(nil), chain...)
+	child := cert
+	for len(remaining) > 0 {
+		match := -1
+		for i, issuer := range remaining {
+			if VerifyIssuer(child, issuer) == nil {
+				if match >= 0 {
+					return errors.New("certificate bundle contains an ambiguous issuer chain")
+				}
+				match = i
+			}
+		}
+		if match < 0 {
+			return errors.New("additional certificate is unrelated or does not form a valid issuer chain")
+		}
+		child = remaining[match]
+		remaining = append(remaining[:match], remaining[match+1:]...)
+	}
+	return nil
+}
+
+func bytesHasPEMPrefix(data []byte) bool {
+	return strings.HasPrefix(strings.TrimSpace(string(data)), "-----BEGIN")
+}
+
+func Suitability(cert *x509.Certificate) (bool, []string) {
+	if cert == nil {
+		return false, []string{"Certificate cannot be parsed."}
+	}
+	var reasons []string
+	if cert.IsCA {
+		reasons = append(reasons, "CA certificates cannot be used as server certificates.")
+	}
+	if len(cert.DNSNames) == 0 && len(cert.IPAddresses) == 0 {
+		reasons = append(reasons, "At least one DNS or IP Subject Alternative Name (SAN) is required.")
+	}
+	serverAuth := false
+	for _, usage := range cert.ExtKeyUsage {
+		if usage == x509.ExtKeyUsageServerAuth {
+			serverAuth = true
+			break
+		}
+	}
+	if !serverAuth {
+		reasons = append(reasons, "An explicit serverAuth Extended Key Usage (EKU) is required.")
+	}
+	return len(reasons) == 0, reasons
+}
 func VerifyIssuer(cert, issuer *x509.Certificate) error {
-	if cert == nil || issuer == nil || cert.CheckSignatureFrom(issuer) != nil {
+	if cert == nil || issuer == nil || ca.ValidateCertificate(issuer) != nil {
+		return errors.New("selected issuer is not a valid CA certificate")
+	}
+	if len(cert.RawIssuer) == 0 || len(issuer.RawSubject) == 0 {
+		return errors.New("certificate issuer identity does not match selected CA")
+	}
+	// Verify performs X.509 distinguished-name matching, CA constraints and signature checks.
+	// Choose a time in the certificates' overlap so expired imports can still be inspected.
+	from := cert.NotBefore
+	if issuer.NotBefore.After(from) {
+		from = issuer.NotBefore
+	}
+	to := cert.NotAfter
+	if issuer.NotAfter.Before(to) {
+		to = issuer.NotAfter
+	}
+	if !to.After(from) {
+		return errors.New("certificate and selected CA have no validity overlap")
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(issuer)
+	when := from.Add(to.Sub(from) / 2)
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: when, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
 		return errors.New("certificate signature does not match selected CA")
 	}
 	return nil

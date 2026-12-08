@@ -696,6 +696,10 @@ func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) 
 			a.badForm(w, r, err)
 			return
 		}
+		if len(key) == 0 {
+			a.badForm(w, r, errors.New("private key upload is empty"))
+			return
+		}
 	}
 	password := r.FormValue("password")
 	mat, cert, chain, err := certificate.ParseImport(data, key, password)
@@ -722,6 +726,10 @@ func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) 
 			caKey, e = io.ReadAll(keyFile)
 			if e != nil {
 				a.badForm(w, r, e)
+				return
+			}
+			if len(caKey) == 0 {
+				a.badForm(w, r, errors.New("CA private key upload is empty"))
 				return
 			}
 		}
@@ -758,6 +766,12 @@ func (a *application) certificateImport(w http.ResponseWriter, r *http.Request) 
 	meta := metadataFromCert(cert, caID, chain)
 	rec, err := a.certs.Create(meta, mat)
 	if err != nil {
+		if caID != "" && r.FormValue("ca_id") == "" {
+			if cleanupErr := a.cas.Delete(caID); cleanupErr != nil {
+				a.logger.Error("could not remove CA after failed certificate import", "ca_id", caID, "error", cleanupErr)
+				err = fmt.Errorf("certificate import failed and the newly imported CA could not be removed: %w", err)
+			}
+		}
 		a.fail(w, err)
 		return
 	}
@@ -815,6 +829,7 @@ func (a *application) certificateReissue(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var material certificate.Material
+	var reusedKeyPEM []byte
 	signingKey, err := a.cas.SigningKey(in.CAID)
 	if err != nil {
 		a.badForm(w, r, errors.New("selected CA cannot sign certificates"))
@@ -835,6 +850,7 @@ func (a *application) certificateReissue(w http.ResponseWriter, r *http.Request)
 			a.badForm(w, r, err)
 			return
 		}
+		reusedKeyPEM = keyBytes
 		material, _, err = certificate.IssueWithKey(in, issuer.Certificate, signingKey, parsed, time.Now())
 	} else {
 		material, _, err = certificate.Issue(in, issuer.Certificate, signingKey, time.Now())
@@ -846,7 +862,7 @@ func (a *application) certificateReissue(w http.ResponseWriter, r *http.Request)
 	meta := metadataFromInput(in, issuer.Certificate)
 	meta.ID = id
 	if r.FormValue("reuse_key") == "true" {
-		material.PrivateKeyPEM, _ = a.certs.Bytes(id, "private.key")
+		material.PrivateKeyPEM = reusedKeyPEM
 	}
 	if err = a.certs.Replace(id, meta, material); err != nil {
 		a.fail(w, err)
@@ -881,9 +897,26 @@ func (a *application) certificateDownload(w http.ResponseWriter, r *http.Request
 	switch kind {
 	case "certificate":
 		body = cert
+	case "chain":
+		body = append([]byte{}, cert...)
+		for _, der := range rec.Chain {
+			body = append(body, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+		}
 	case "key":
+		if !rec.Suitable {
+			http.Error(w, "private key download is unavailable for an inspection-only certificate", http.StatusForbidden)
+			return
+		}
+		if !rec.HasPrivateKey {
+			http.Error(w, "private key is unavailable or does not match the certificate", http.StatusConflict)
+			return
+		}
 		body, err = a.certs.Bytes(id, "private.key")
 	case "combined":
+		if !rec.Suitable {
+			http.Error(w, "combined download is unavailable for an inspection-only certificate", http.StatusForbidden)
+			return
+		}
 		if !rec.HasPrivateKey {
 			http.Error(w, "private key is unavailable", http.StatusConflict)
 			return
@@ -930,6 +963,10 @@ func (a *application) certificatePKCS12(w http.ResponseWriter, r *http.Request) 
 		a.badForm(w, r, errors.New("private key is unavailable"))
 		return
 	}
+	if !rec.Suitable {
+		a.badForm(w, r, errors.New("PKCS#12 export is unavailable for an inspection-only certificate"))
+		return
+	}
 	keyBytes, err := a.certs.Bytes(id, "private.key")
 	if err != nil {
 		a.fail(w, err)
@@ -943,6 +980,10 @@ func (a *application) certificatePKCS12(w http.ResponseWriter, r *http.Request) 
 	issuer, err := a.cas.Get(rec.CAID)
 	if err != nil || issuer.Certificate == nil {
 		http.Error(w, "issuing CA certificate is unavailable", http.StatusConflict)
+		return
+	}
+	if err = certificate.VerifyIssuer(rec.Certificate, issuer.Certificate); err != nil {
+		http.Error(w, "stored certificate does not match its associated issuing CA", http.StatusConflict)
 		return
 	}
 	bundle, err := pkcs12.Encode(rand.Reader, key, rec.Certificate, []*x509.Certificate{issuer.Certificate}, password)
@@ -1120,6 +1161,10 @@ func (a *application) caImport(w http.ResponseWriter, r *http.Request) {
 			keyData, keyErr = io.ReadAll(keyFile)
 			if keyErr != nil {
 				a.badForm(w, r, keyErr)
+				return
+			}
+			if len(keyData) == 0 {
+				a.badForm(w, r, errors.New("CA private key upload is empty"))
 				return
 			}
 		}

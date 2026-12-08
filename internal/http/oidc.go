@@ -279,7 +279,7 @@ func allowed(r *http.Request, role user.Role) bool {
 		if operator {
 			return true
 		}
-		if method == http.MethodGet && (path == "/certificates" || path == "/certificates/validity" || validDetailPath(path, "/certificates", identity.Certificate) || validDownloadPath(path, "/certificates", identity.Certificate, "certificate")) {
+		if method == http.MethodGet && (path == "/certificates" || path == "/certificates/validity" || validDetailPath(path, "/certificates", identity.Certificate) || validDownloadPath(path, "/certificates", identity.Certificate, "certificate") || validDownloadPath(path, "/certificates", identity.Certificate, "chain")) {
 			return true
 		}
 		return false
