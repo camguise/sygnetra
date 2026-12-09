@@ -2,6 +2,26 @@
 @plugin "daisyui";
 @source "../../internal/http/templates";
 
+@layer base {
+  :focus-visible { outline: 3px solid color-mix(in oklab, var(--color-primary) 70%, white); outline-offset: 2px; }
+  body { min-width: 320px; }
+  dialog::backdrop { background: rgb(15 23 42 / 55%); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  }
+}
+
+@layer components {
+  .skip-link { position: fixed; z-index: 100; top: .75rem; left: .75rem; transform: translateY(-200%); border-radius: .375rem; background: var(--color-base-100); padding: .75rem 1rem; color: var(--color-base-content); box-shadow: 0 2px 8px rgb(0 0 0 / 20%); }
+  .skip-link:focus { transform: translateY(0); }
+  .page-title { font-size: clamp(1.6rem, 3vw, 1.875rem); line-height: 1.2; }
+  .table-wrap { max-width: 100%; overflow-x: auto; }
+  .table-wrap table { min-width: 38rem; }
+  .menu a.active { font-weight: 600; }
+  .form-control .label-text { line-height: 1.4; }
+  .modal-box { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+}
+
 @layer utilities {
   .dashboard-layout { display: flex; flex-direction: column; gap: 1.75rem; }
   .badge-soft {
@@ -24,6 +44,7 @@
   .space-y-4 > :not(:last-child) { margin-block-end: 1rem; }
   .htmx-indicator { visibility: hidden; opacity: 0; }
   .htmx-indicator.htmx-request { visibility: visible; opacity: 1; }
+  .htmx-request { cursor: progress; }
   @media (min-width: 640px) {
     .sm\:col-span-4 { grid-column: span 4 / span 4; }
     .sm\:grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

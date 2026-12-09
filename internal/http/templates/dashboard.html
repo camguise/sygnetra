@@ -2,7 +2,7 @@
 <section class="dashboard-layout">
   <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
     <div>
-      <h1 class="text-3xl font-semibold tracking-tight">Dashboard</h1>
+      <h1 class="page-title text-3xl font-semibold tracking-tight">Dashboard</h1>
       <p class="mt-2 text-base-content/70">A current view of your certificate infrastructure.</p>
     </div>
     {{if ne .CurrentRole "Read-only"}}<div class="flex flex-wrap gap-2">
@@ -24,7 +24,7 @@
     <div class="card-body gap-4 p-5 sm:p-6">
       <div class="flex items-center justify-between gap-3"><div><h2 id="recent-certificates-title" class="card-title">Recently added certificates</h2><p class="mt-1 text-sm text-base-content/60">Latest certificates by creation date.</p></div><a href="/certificates" class="link link-hover text-sm">View all</a></div>
       {{if .Dashboard.RecentCertificates}}
-        <div class="overflow-x-auto"><table class="table"><thead><tr><th>Common name</th><th>Issuing CA</th><th>Status</th><th>Added</th></tr></thead><tbody>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Common name</th><th>Issuing CA</th><th>Status</th><th>Added</th></tr></thead><tbody>
           {{range .Dashboard.RecentCertificates}}
             <tr><td><a class="link link-hover font-medium" href="/certificates/{{.ID}}">{{.CommonName}}</a></td><td>{{.Issuer}}</td><td>{{if eq .Status "Active"}}<span class="badge badge-soft badge-success">Active</span>{{else if or (eq .Status "Expiring soon") (eq .Status "Critical expiry")}}<span class="badge badge-soft badge-warning">{{.Status}}</span>{{else if eq .Status "Expired"}}<span class="badge badge-soft badge-error">Expired</span>{{else}}<span class="badge badge-soft badge-error">Invalid</span>{{end}}</td><td><time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.Format "2 Jan 2006"}}</time></td></tr>
           {{end}}
