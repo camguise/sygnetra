@@ -7,6 +7,38 @@ document.addEventListener("change", (event) => {
 document.addEventListener("DOMContentLoaded", () => {
   toggleKeySettings("issue-algorithm", "issue-rsa-settings", "issue-ecdsa-settings");
   toggleKeySettings("template-algorithm", "template-rsa-settings", "template-ecdsa-settings");
+
+  const navigationToggle = document.getElementById("navigation-drawer");
+  const navigationButton = document.querySelector('[aria-controls="navigation-drawer"]');
+  if (navigationToggle && navigationButton) {
+    navigationButton.addEventListener("click", () => {
+      navigationToggle.checked = true;
+      navigationToggle.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    navigationToggle.addEventListener("change", () => {
+      navigationButton.setAttribute("aria-expanded", String(navigationToggle.checked));
+      if (!navigationToggle.checked) {
+        navigationButton.focus();
+      }
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (
+        event.key === "Tab" &&
+        !event.shiftKey &&
+        navigationToggle.checked &&
+        document.activeElement === navigationButton
+      ) {
+        event.preventDefault();
+        document.querySelector(".drawer-side .menu a")?.focus();
+      }
+      if (event.key === "Escape" && navigationToggle.checked) {
+        navigationToggle.checked = false;
+        navigationToggle.dispatchEvent(new Event("change"));
+      }
+    });
+  }
 });
 
 function toggleKeySettings(algorithmID, rsaID, ecdsaID) {

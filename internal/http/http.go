@@ -48,6 +48,8 @@ type page struct {
 	Roles                                       []user.Role
 	Template                                    *tpl.Metadata
 	TemplateID                                  string
+	IssueValues                                 map[string]string
+	ReuseKey                                    bool
 	EligibleCAs                                 []ca.Record
 	Settings                                    config.Settings
 	Query, CAFilter, StatusFilter               string
@@ -510,10 +512,16 @@ func (a *application) certificateNew(w http.ResponseWriter, r *http.Request) {
 	a.renderIssueForm(w, r, nil)
 }
 func (a *application) renderIssueForm(w http.ResponseWriter, r *http.Request, old *certificate.Record) {
+	a.renderIssueFormValues(w, r, old, nil, false, nil, "")
+}
+func (a *application) renderIssueFormValues(w http.ResponseWriter, r *http.Request, old *certificate.Record, input *certificate.Input, reuseKey bool, values map[string]string, validationError string) {
 	templates, _ := a.tpls.List()
 	templateID := a.settings.DefaultTemplateID
 	if old != nil && old.TemplateID != "" {
 		templateID = old.TemplateID
+	}
+	if input != nil && input.TemplateID != "" {
+		templateID = input.TemplateID
 	}
 	defaultTemplate, _ := a.tpls.Get(templateID)
 	if old != nil {
@@ -530,6 +538,17 @@ func (a *application) renderIssueForm(w http.ResponseWriter, r *http.Request, ol
 		}
 		defaultTemplate.ValidityDays = int(old.Certificate.NotAfter.Sub(old.Certificate.NotBefore).Hours() / 24)
 	}
+	if input != nil {
+		defaultTemplate.Organization = input.Organization
+		defaultTemplate.OrganizationalUnit = input.OrganizationalUnit
+		defaultTemplate.Country = input.Country
+		defaultTemplate.Province = input.Province
+		defaultTemplate.Locality = input.Locality
+		defaultTemplate.Algorithm = input.Algorithm
+		defaultTemplate.KeyBits = input.KeyBits
+		defaultTemplate.Curve = input.Curve
+		defaultTemplate.ValidityDays = input.ValidityDays
+	}
 	cas, _ := a.caListRecords()
 	eligible := cas[:0]
 	for _, x := range cas {
@@ -541,7 +560,7 @@ func (a *application) renderIssueForm(w http.ResponseWriter, r *http.Request, ol
 	if old != nil {
 		title = "Reissue certificate"
 	}
-	a.render(w, page{Title: title, Active: "certificates", Templates: templates, TemplateID: templateID, Template: &defaultTemplate, EligibleCAs: eligible, Certificate: old, IsReissue: old != nil, CSRF: a.csrfToken(w, r)}, r)
+	a.render(w, page{Title: title, Active: "certificates", Templates: templates, TemplateID: templateID, Template: &defaultTemplate, EligibleCAs: eligible, Certificate: old, IsReissue: old != nil, IssueValues: values, ReuseKey: reuseKey, Error: validationError, CSRF: a.csrfToken(w, r)}, r)
 }
 
 func (a *application) certificateValidity(w http.ResponseWriter, r *http.Request) {
@@ -1315,6 +1334,26 @@ func (a *application) fail(w http.ResponseWriter, err error) {
 	http.Error(w, "internal server error", http.StatusInternalServerError)
 }
 func (a *application) badForm(w http.ResponseWriter, r *http.Request, err error) {
+	if strings.HasPrefix(r.URL.Path, "/certificates") && (strings.Contains(r.URL.Path, "/create") || strings.Contains(r.URL.Path, "/reissue")) {
+		if parseErr := r.ParseForm(); parseErr == nil {
+			input := a.applyTemplate(a.issueInput(r))
+			values := make(map[string]string)
+			for _, key := range []string{"template_id", "ca_id", "common_name", "organization", "organizational_unit", "country", "province", "locality", "dns_name", "ip_address", "algorithm", "key_bits", "curve", "validity_days"} {
+				values[key] = r.FormValue(key)
+			}
+			var old *certificate.Record
+			if strings.Contains(r.URL.Path, "/reissue") {
+				item, getErr := a.certs.Get(r.PathValue("id"))
+				if getErr == nil {
+					old = &item
+				}
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusBadRequest)
+			a.renderIssueFormValues(w, r, old, &input, r.FormValue("reuse_key") == "true", values, err.Error())
+			return
+		}
+	}
 	if strings.HasPrefix(r.URL.Path, "/certificates") || strings.HasPrefix(r.URL.Path, "/templates") {
 		target, label := "/certificates", "Back to certificates"
 		switch {
