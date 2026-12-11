@@ -23,3 +23,4 @@ ENV DATA_DIR=/data
 VOLUME ["/data"]
 USER nonroot:nonroot
 ENTRYPOINT ["/sygnetra"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 CMD ["/sygnetra", "healthcheck"]

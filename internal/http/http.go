@@ -92,7 +92,7 @@ func NewHandlerWithConfig(logger *slog.Logger, cfg config.Config, settings confi
 	}
 	if oidc == nil {
 		host, _, _ := net.SplitHostPort(cfg.ListenAddress)
-		if !isLoopback(host) {
+		if !isLoopback(host) && !cfg.DevelopmentMode {
 			return nil, errors.New("authentication is required when listening beyond loopback")
 		}
 	}

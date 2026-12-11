@@ -281,3 +281,18 @@ relevant verification.
 -   [ ] Advanced audit logging.
 -   [ ] Client certificates.
 -   [ ] Additional OIDC providers.
+
+## Docker environments and container verification
+
+-   [x] Add localhost-only development Compose environment and example env.
+-   [x] Add authenticated production-style Compose configuration with
+    external Traefik network, persistent storage and local build.
+-   [x] Add local Keycloak OIDC realm, verified provisioned/unprovisioned
+    users, and test-only credentials.
+-   [x] Add image-native Docker health check without runtime utilities.
+-   [x] Document configuration, persistence, local hostnames and operations.
+-   [x] Build and exercise both Compose environments; verify health,
+    non-root operation, persistence, restart, shutdown and Traefik-routed
+    OIDC login, protected access, logout and unprovisioned-user rejection.
+-   [ ] Verify interactive browser login/logout with a locally trusted TLS
+    certificate; the temporary Traefik used its default self-signed cert.

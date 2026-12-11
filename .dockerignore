@@ -1,7 +1,11 @@
 .git
 .env
+/.env.development
+/.env.test
 /data
 /data_old
+/data-development
+/docker/keycloak
 **/node_modules
 *.key
 *.pem

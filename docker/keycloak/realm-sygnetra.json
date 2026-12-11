@@ -1,0 +1,40 @@
+{
+  "realm": "sygnetra",
+  "enabled": true,
+  "sslRequired": "none",
+  "clients": [
+    {
+      "clientId": "sygnetra-local",
+      "name": "Sygnetra local test",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "local-only-client-secret-change-me",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://sygnetra.localhost/auth/callback"],
+      "webOrigins": ["https://sygnetra.localhost"]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin@sygnetra.test",
+      "email": "admin@sygnetra.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Local",
+      "lastName": "Administrator",
+      "credentials": [{"type": "password", "value": "local-only-admin-password", "temporary": false}]
+    },
+    {
+      "username": "unprovisioned@sygnetra.test",
+      "email": "unprovisioned@sygnetra.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Unprovisioned",
+      "lastName": "Test User",
+      "credentials": [{"type": "password", "value": "local-only-user-password", "temporary": false}]
+    }
+  ]
+}
