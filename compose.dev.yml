@@ -5,7 +5,10 @@ services:
       context: .
     image: sygnetra:dev
     env_file:
-      - .env.development
+      - path: .env.development.example
+        required: true
+      - path: .env.development
+        required: false
     environment:
       LISTEN_ADDRESS: 0.0.0.0:8080
       DATA_DIR: /data

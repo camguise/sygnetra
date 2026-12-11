@@ -5,7 +5,10 @@ services:
     build:
       context: .
     env_file:
-      - .env.test
+      - path: .env.test.example
+        required: true
+      - path: .env.test
+        required: false
     environment:
       LISTEN_ADDRESS: 0.0.0.0:8080
       DATA_DIR: /data

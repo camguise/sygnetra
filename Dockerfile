@@ -16,6 +16,9 @@ COPY --from=assets /src/web/static/htmx.min.js /src/web/static/htmx.min.js
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/sygnetra ./cmd/sygnetra
 RUN mkdir -p /out/data
 
+FROM build AS test
+RUN go test ./...
+
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/sygnetra /sygnetra
 COPY --from=build --chown=nonroot:nonroot /out/data /data
