@@ -1,0 +1,7 @@
+DaisyUI
+HTMX
+Keycloak
+OIDC
+PKCS
+Sygnetra
+Traefik
