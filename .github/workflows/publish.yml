@@ -1,0 +1,89 @@
+name: Publish container
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate release tag and prepare image tags
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?$ ]]; then
+            echo "Tag is not a SemVer vX.Y.Z release: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            prerelease="${RELEASE_TAG#*-}"
+            IFS=. read -ra identifiers <<< "$prerelease"
+            for identifier in "${identifiers[@]}"; do
+              if [[ "$identifier" =~ ^[0-9]+$ && "$identifier" =~ ^0[0-9]+$ ]]; then
+                echo "Numeric prerelease identifiers cannot contain leading zeroes: $RELEASE_TAG" >&2
+                exit 1
+              fi
+            done
+          fi
+          version="${RELEASE_TAG#v}"
+          core="${version%%-*}"
+          core="${core%%+*}"
+          IFS=. read -r major minor patch <<< "$core"
+          {
+            echo "version=$version"
+            echo "tags<<EOF"
+            echo "ghcr.io/camguise/sygnetra:$version"
+            echo "ghcr.io/camguise/sygnetra:sha-${COMMIT_SHA}"
+            if [[ "$version" != *-* ]]; then
+              echo "ghcr.io/camguise/sygnetra:$major.$minor"
+              echo "ghcr.io/camguise/sygnetra:$major"
+              echo "ghcr.io/camguise/sygnetra:latest"
+            fi
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Prepare Buildx builder
+        run: |
+          docker buildx create --name sygnetra-release --driver docker-container --use
+          docker buildx inspect --bootstrap
+      - name: Build and publish image with SBOM and provenance
+        env:
+          IMAGE_TAGS: ${{ steps.version.outputs.tags }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REVISION: ${{ github.sha }}
+        run: |
+          args=()
+          while IFS= read -r image_tag; do
+            [[ -n "$image_tag" ]] && args+=(--tag "$image_tag")
+          done <<< "$IMAGE_TAGS"
+          docker buildx build \
+            --file Dockerfile \
+            --push \
+            --sbom=true \
+            --provenance=mode=max \
+            --label "org.opencontainers.image.source=https://github.com/camguise/sygnetra" \
+            --label "org.opencontainers.image.title=Sygnetra" \
+            --label "org.opencontainers.image.description=Self-hosted web application for managing internal root CAs and TLS server certificates" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            "${args[@]}" .

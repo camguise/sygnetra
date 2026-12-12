@@ -5,9 +5,9 @@
     "build": "npm run build:css && node scripts/copy-htmx.mjs"
   },
   "devDependencies": {
-    "@tailwindcss/cli": "4.1.11",
+    "@tailwindcss/cli": "4.3.5",
     "daisyui": "5.0.50",
     "htmx.org": "2.0.6",
-    "tailwindcss": "4.1.11"
+    "tailwindcss": "4.3.5"
   }
 }

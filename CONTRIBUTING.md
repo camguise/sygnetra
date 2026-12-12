@@ -23,7 +23,7 @@ For a clean, authenticated integration environment, use the separate [test Compo
 docker build --target test -t sygnetra:test .
 ```
 
-The Go toolchain is only needed on the host if you choose to run Go commands directly, for example `go test ./...` and `go build ./...`. Format changed Go files with `gofmt`.
+The Go toolchain is only needed on the host if you choose to run Go commands directly, for example `go test ./...` and `go build ./...`. The module requires Go 1.27 or later; use a current patch release. Format changed Go files with `gofmt`.
 
 ## Contribution expectations
 

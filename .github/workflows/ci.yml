@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # Follow the go.mod 1.27 compatibility line and take its current patch release.
+          go-version: '1.27'
+          cache: true
+      - name: Check formatting
+        run: test -z "$(gofmt -l $(git ls-files '*.go'))"
+      - name: Verify modules
+        run: go mod verify
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Race tests
+        run: go test -race ./...
+      - name: Build
+        run: go build ./...
+      - name: Scan Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+  docker:
+    name: Production Docker build and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build production image from clean checkout
+        run: docker build --pull --tag sygnetra:ci .
+      - name: Start container
+        run: docker run --detach --name sygnetra-ci --publish 127.0.0.1:18080:8080 --env LISTEN_ADDRESS=0.0.0.0:8080 --env DEVELOPMENT_MODE=true sygnetra:ci
+      - name: Verify health check and HTTP endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            state="$(docker inspect --format '{{.State.Health.Status}}' sygnetra-ci)"
+            if [ "$state" = healthy ]; then
+              curl --fail --silent http://127.0.0.1:18080/healthz
+              exit 0
+            fi
+            if [ "$state" = unhealthy ]; then
+              docker logs sygnetra-ci
+              exit 1
+            fi
+            sleep 2
+          done
+          docker logs sygnetra-ci
+          exit 1
+      - name: Remove container
+        if: always()
+        run: docker rm --force sygnetra-ci || true

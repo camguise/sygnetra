@@ -32,6 +32,8 @@ Use OIDC and provision the first administrator with `BOOTSTRAP_ADMIN_EMAIL`. Pla
 
 See [deployment and operations](docs/deployment.md) for Compose instructions, configuration and operational details, and [architecture and security](docs/architecture.md) for storage, identity and role behaviour.
 
+Official container images are intended to be published through GitHub Container Registry. See the [release information](docs/RELEASING.md) for maintainer release steps and image details.
+
 ## Contributing
 
 Bug reports, focused improvements and documentation corrections are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the Docker-first development and verification workflow.

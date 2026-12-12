@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an improvement to Sygnetra
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include credentials, tokens, private keys, certificates containing sensitive information, or other confidential material. Use the private process in SECURITY.md to report vulnerabilities."
+  - type: textarea
+    id: need
+    attributes:
+      label: What problem would this solve?
+      description: Describe the use case or limitation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
